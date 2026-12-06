@@ -23,6 +23,9 @@ You add your own debts in the app.
   appears before **every** edit and delete.
 - Cards collapse when there is more than one debt (tap the header);
   a single debt stays expanded.
+- Each debt card has its own light colour (suggested automatically and
+  changeable in the debt form); the card fills with that colour in
+  proportion to the share paid, and is fully coloured once settled.
 - Backup: from the ⋮ menu in the top-right corner of the summary card,
   download a dated JSON backup (`debt-tracker-export-YYYY-MM-DD.json`,
   generated when you tap it so it always includes the latest change)

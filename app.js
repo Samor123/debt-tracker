@@ -31,6 +31,43 @@ var CURRENCY_SYMBOLS = {
 
 var CURRENCIES = ['GBP', 'USD', 'EUR', 'SAR', 'AED', 'EGP', 'KWD', 'QAR', 'JOD', 'TRY'];
 
+/* Light card colours. Each debt card fills with its colour in proportion
+   to the share paid (100% when settled). A colour is suggested
+   automatically for a new debt and can be changed in the debt form. */
+var CARD_COLORS = [
+  { value: '#d9f2e3', name: 'Light green' },
+  { value: '#e7defa', name: 'Light purple' },
+  { value: '#dbeafe', name: 'Light blue' },
+  { value: '#fdeeda', name: 'Light amber' },
+  { value: '#fde0ef', name: 'Light pink' },
+  { value: '#d8f1ed', name: 'Light teal' },
+  { value: '#fde8d8', name: 'Light orange' },
+  { value: '#e3f0d8', name: 'Light lime' },
+];
+
+function isValidCardColor(value) {
+  return CARD_COLORS.some(function (c) {
+    return c.value === value;
+  });
+}
+
+/* The least-used colour among the given debts (palette order breaks ties),
+   so successive debts get different colours. */
+function nextCardColor(debts) {
+  var counts = {};
+  CARD_COLORS.forEach(function (c) {
+    counts[c.value] = 0;
+  });
+  debts.forEach(function (debt) {
+    if (counts[debt.color] !== undefined) counts[debt.color] += 1;
+  });
+  var best = CARD_COLORS[0].value;
+  CARD_COLORS.forEach(function (c) {
+    if (counts[c.value] < counts[best]) best = c.value;
+  });
+  return best;
+}
+
 /* ---------------- State ---------------- */
 
 var state = { debts: [] };
@@ -157,7 +194,7 @@ function isValidDebt(d) {
   );
 }
 
-function normaliseDebt(d) {
+function normaliseDebt(d, index) {
   return {
     id: typeof d.id === 'string' && d.id ? d.id : uid(),
     person: String(d.person).trim(),
@@ -166,6 +203,10 @@ function normaliseDebt(d) {
     startDate: d.startDate,
     dueDate: typeof d.dueDate === 'string' && d.dueDate ? d.dueDate : null,
     note: typeof d.note === 'string' ? d.note : '',
+    /* Older backups have no colour: assign one by position in the list. */
+    color: isValidCardColor(d.color)
+      ? d.color
+      : CARD_COLORS[(index || 0) % CARD_COLORS.length].value,
     payments: d.payments.map(function (p) {
       return {
         id: typeof p.id === 'string' && p.id ? p.id : uid(),
@@ -700,10 +741,20 @@ function buildDebtCard(debt) {
   return buildOpenCard(debt, collapsible);
 }
 
+/* Fills the card from the left with its colour, in proportion to the
+   share paid — fully coloured once the debt is settled. */
+function applyCardFill(card, debt) {
+  var color = isValidCardColor(debt.color) ? debt.color : CARD_COLORS[0].value;
+  card.style.backgroundImage = 'linear-gradient(90deg, ' + color + ', ' + color + ')';
+  card.style.backgroundSize = percentPaid(debt) + '% 100%';
+  card.style.backgroundRepeat = 'no-repeat';
+}
+
 function buildFoldedCard(debt) {
   var card = el('button', 'debt-card debt-card-folded');
   card.type = 'button';
   card.setAttribute('aria-expanded', 'false');
+  applyCardFill(card, debt);
 
   var main = el('span', 'folded-main');
   main.appendChild(el('span', 'folded-name', debt.person));
@@ -732,6 +783,7 @@ function buildFoldedCard(debt) {
 function buildOpenCard(debt, collapsible) {
   var card = el('article', 'debt-card');
   var pct = percentPaid(debt);
+  applyCardFill(card, debt);
 
   /* Header: name + borrowed line on the left, badge + ⋮ on the right. */
   var header = el('div', 'card-header');
@@ -1004,6 +1056,33 @@ function buildDebtForm(existing) {
   var noteField = labeledField('Note (optional)', noteInput);
   grid.appendChild(noteField.wrap);
 
+  var selectedColor =
+    isEdit && isValidCardColor(existing.color)
+      ? existing.color
+      : nextCardColor(state.debts);
+  var swatches = el('div', 'color-swatches');
+  var swatchButtons = [];
+  CARD_COLORS.forEach(function (choice) {
+    var swatch = el('button', 'color-swatch');
+    swatch.type = 'button';
+    swatch.style.backgroundColor = choice.value;
+    swatch.setAttribute('aria-label', choice.name);
+    swatch.setAttribute('aria-pressed', choice.value === selectedColor ? 'true' : 'false');
+    if (choice.value === selectedColor) swatch.classList.add('is-selected');
+    swatch.addEventListener('click', function () {
+      selectedColor = choice.value;
+      swatchButtons.forEach(function (btn) {
+        var on = btn === swatch;
+        btn.classList.toggle('is-selected', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
+    swatchButtons.push(swatch);
+    swatches.appendChild(swatch);
+  });
+  var colorField = labeledField('Card color', swatches);
+  grid.appendChild(colorField.wrap);
+
   form.appendChild(grid);
 
   var actions = el('div', 'form-actions');
@@ -1070,6 +1149,7 @@ function buildDebtForm(existing) {
         existing.startDate = startDate;
         existing.dueDate = dueDate;
         existing.note = note;
+        existing.color = selectedColor;
         ui.debtForm = null;
         if (state.debts.length > 1) ui.openId = existing.id;
         commit();
@@ -1082,6 +1162,7 @@ function buildDebtForm(existing) {
           startDate: startDate,
           dueDate: dueDate,
           note: note,
+          color: selectedColor,
           payments: [],
         });
         ui.debtForm = null;

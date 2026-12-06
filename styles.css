@@ -157,6 +157,8 @@ button {
   border-radius: var(--radius);
   padding: 16px;
   box-shadow: 0 2px 12px rgba(15, 27, 45, 0.06);
+  /* The colour fill is sized inline per card (see applyCardFill). */
+  transition: background-size 0.3s ease;
 }
 
 .card-header {
@@ -361,7 +363,8 @@ button {
 }
 
 .debt-card-folded:hover {
-  background: #fbfcfe;
+  /* background-color only, so the inline colour fill stays visible. */
+  background-color: #fbfcfe;
 }
 
 .folded-main {
@@ -662,6 +665,31 @@ button {
   font-size: 14px;
   line-height: 20px;
   margin: 4px 0 0;
+}
+
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.color-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  padding: 0;
+  cursor: pointer;
+}
+
+.color-swatch:hover {
+  border-color: var(--dim);
+}
+
+.color-swatch.is-selected {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
 }
 
 .form-actions {
