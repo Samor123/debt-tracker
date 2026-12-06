@@ -1,29 +1,31 @@
-/* Debt Tracker — navy theme.
+/* Debt Tracker — Space-faithful UI.
  *
- * Dark navy header and accents, white cards. Red is used ONLY for the
- * total remaining, green ONLY for the total paid, amber for "due soon"
- * and for the edit warning, red for the delete warning. No green theme.
+ * Single centred column (max-width 672px) on a light page. No header bar,
+ * no page title, no footer. Navy gradient summary panel, white cards.
+ * Red is used only for amounts still owed / delete actions, green only for
+ * amounts paid, amber for due-soon and the edit warning.
  */
 
 :root {
-  --navy: #0f2a44;
-  --navy-dark: #0b1f33;
-  --navy-soft: #1b3a5c;
-  --ink: #1a2b3c;
-  --slate: #4a5d6e;
-  --muted: #7a8b9a;
+  --bg: #f4f6fa;
   --surface: #ffffff;
-  --page: #eef2f6;
-  --border: #d7dee6;
-  --red: #c0392b;
-  --red-dark: #922b21;
-  --red-soft: #fdecea;
-  --green: #1e7d32;
-  --green-soft: #e6f4ea;
-  --amber: #9c6a00;
-  --amber-soft: #fff4d6;
+  --text: #0f1b2d;
+  --dim: #5b6b82;
+  --border: #dde4ee;
+  --accent: #175cd3;
+  --accent-soft: #e8effc;
+  --warn: #b54708;
+  --warn-soft: #fef3e2;
+  --danger: #d92d20;
+  --paid: #15803d;
+  --dialog-edit: #d97706;
+  --dialog-delete: #dc2626;
+  --toast-bg: #0f1b2d;
+  --toast-text: #f4f6fa;
   --radius: 14px;
-  --shadow: 0 1px 3px rgba(15, 42, 68, 0.12), 0 4px 14px rgba(15, 42, 68, 0.08);
+  --radius-lg: 20px;
+  --font-display: 'Avenir Next', 'Segoe UI', system-ui, -apple-system, Roboto,
+    'Helvetica Neue', Arial, sans-serif;
 }
 
 * {
@@ -36,690 +38,914 @@ html {
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  background: var(--page);
-  color: var(--ink);
-  line-height: 1.5;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 24px;
 }
 
-/* ---------- Header ---------- */
-
-.app-header {
-  background: linear-gradient(135deg, var(--navy-dark), var(--navy) 55%, var(--navy-soft));
-  color: #fff;
-  padding: 28px 16px 22px;
-}
-
-.app-header-inner {
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-.app-header h1 {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.2;
-  letter-spacing: 0.2px;
-}
-
-.app-header .tagline {
-  margin: 6px 0 0;
-  color: #c4d3e0;
-  font-size: 14px;
-}
-
-/* ---------- Layout ---------- */
-
-.container {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 16px 16px 32px;
-}
-
-.app-footer {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 0 16px 32px;
-  color: var(--muted);
-  font-size: 12.5px;
-  text-align: center;
-}
-
-/* ---------- Buttons ---------- */
-
-.btn {
-  appearance: none;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 10px 16px;
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
+button {
   font-family: inherit;
 }
 
-.btn-primary {
-  background: var(--navy);
+/* ---------- Page column ---------- */
+
+.page {
+  max-width: 672px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+}
+
+/* ---------- Summary panel ---------- */
+
+.summary {
+  background: linear-gradient(135deg, #0a1f44 0%, #175cd3 100%);
+  border-radius: var(--radius-lg);
+  padding: 20px;
   color: #fff;
+  box-shadow: 0 12px 32px -12px rgba(10, 31, 68, 0.55);
 }
 
-.btn-primary:hover {
-  background: var(--navy-soft);
+.summary-block + .summary-block {
+  margin-top: 16px;
 }
 
-.btn-danger {
-  background: var(--red);
-  color: #fff;
-}
-
-.btn-danger:hover {
-  background: var(--red-dark);
-}
-
-.btn-warn {
-  background: var(--amber);
-  color: #fff;
-}
-
-.btn-ghost {
-  background: #fff;
-  color: var(--navy);
-  border-color: var(--border);
-}
-
-.btn-ghost:hover {
-  border-color: var(--navy);
-}
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.actions-row {
-  display: flex;
-  justify-content: flex-end;
-  margin: 4px 0 14px;
-}
-
-/* ---------- Totals ---------- */
-
-.totals {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 16px 18px;
-  margin-bottom: 14px;
-}
-
-.totals h2 {
-  margin: 0 0 10px;
-  font-size: 13px;
+.summary-label {
+  font-size: 14px;
+  line-height: 20px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.7);
 }
 
-.total-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  padding: 4px 0;
-  font-size: 16px;
-}
-
-.total-row .label {
-  color: var(--slate);
-}
-
-.total-row .value {
-  font-weight: 800;
+.summary-amount {
+  font-family: var(--font-display);
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.total-remaining .value {
-  color: var(--red);
-}
-
-.total-paid .value {
-  color: var(--green);
-}
-
-.total-row + .total-row {
-  border-top: 1px solid var(--border);
+  color: #fff;
   margin-top: 4px;
-  padding-top: 8px;
 }
 
-/* ---------- Debt cards ---------- */
+.summary-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.summary-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #fff;
+  transition: width 0.3s ease;
+}
+
+.summary-sub {
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.75);
+  font-variant-numeric: tabular-nums;
+  margin-top: 6px;
+}
+
+/* ---------- Add button / add area ---------- */
+
+.add-area {
+  margin-top: 24px;
+}
+
+.btn-add {
+  display: block;
+  width: 100%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 24px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: center;
+}
+
+.btn-add:hover {
+  background: #1249a8;
+}
+
+/* ---------- Debt list ---------- */
 
 .debts-list {
+  margin-top: 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
+
+/* ---------- Debt card (open) ---------- */
 
 .debt-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  overflow: hidden;
+  padding: 16px;
+  box-shadow: 0 2px 12px rgba(15, 27, 45, 0.06);
 }
 
-.debt-header {
+.card-header {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 14px 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
   background: none;
   border: 0;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
+  padding: 0;
+  cursor: default;
   color: inherit;
 }
 
-.debt-header:hover {
-  background: #f5f8fb;
+.card-title.is-toggle {
+  cursor: pointer;
 }
 
-.debt-header .chevron {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 13px;
-  transition: transform 0.15s ease;
+.card-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
 }
 
-.debt-card.collapsed .debt-header .chevron {
-  transform: rotate(-90deg);
-}
-
-.debt-header .person {
-  flex: 1 1 auto;
+.card-name-text {
   min-width: 0;
-  font-size: 18px;
-  font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.debt-header .header-remaining {
+.card-name .chevron {
   flex: 0 0 auto;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--red);
+  display: inline-flex;
+  margin-top: 4px;
+  color: var(--dim);
 }
 
-.debt-card.settled .debt-header .header-remaining {
-  color: var(--green);
+.card-sub {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  margin: 2px 0 0;
 }
 
-.debt-body {
-  padding: 0 14px 14px;
-  border-top: 1px solid var(--border);
-}
-
-.debt-card.collapsed .debt-body {
-  display: none;
+.card-header-side {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 /* Badges */
 .badge {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
   border-radius: 999px;
-  margin: 10px 0 2px;
-}
-
-.badge-overdue {
-  background: var(--red-soft);
-  color: var(--red-dark);
-}
-
-.badge-due-soon {
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-
-.badge-due {
-  background: #eef2f6;
-  color: var(--slate);
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .badge-settled {
-  background: var(--green-soft);
-  color: var(--green);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
-/* Money rows */
-.money-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 10px;
-  margin: 10px 0 4px;
+.badge-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
-.money-cell .money-label {
+.badge-due {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--dim);
+}
+
+/* Amount row */
+.amount-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.amount-label {
   font-size: 12px;
-  color: var(--muted);
+  line-height: 16px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  color: var(--dim);
 }
 
-.money-cell .money-value {
-  font-size: 17px;
-  font-weight: 800;
+.amount-value {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
-.money-cell.paid .money-value {
-  color: var(--green);
+.amount-right {
+  text-align: right;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  white-space: nowrap;
 }
 
-.money-cell.remaining .money-value {
-  color: var(--red);
+.amount-right .hl-red {
+  font-weight: 500;
+  color: var(--danger);
 }
 
-.debt-card.settled .money-cell.remaining .money-value {
-  color: var(--green);
+.amount-right .hl-green {
+  font-weight: 500;
+  color: var(--paid);
 }
 
-/* Progress */
-.progress-wrap {
-  margin: 10px 0 4px;
-}
-
-.progress-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  color: var(--slate);
-  margin-bottom: 5px;
-}
-
-.progress-meta strong {
-  color: var(--ink);
-}
-
-.progress-track {
-  height: 10px;
+/* Card progress */
+.card-progress {
+  height: 8px;
   border-radius: 999px;
-  background: #e3e9ef;
+  background: var(--border);
+  margin-top: 8px;
   overflow: hidden;
 }
 
-.progress-fill {
+.card-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--navy);
-  transition: width 0.25s ease;
+  background: var(--accent);
+  transition: width 0.3s ease;
 }
 
-.debt-card.settled .progress-fill {
-  background: var(--green);
+/* Card buttons */
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-/* Dates / note */
-.debt-meta {
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--slate);
+.btn-record {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 24px;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  cursor: pointer;
 }
 
-.debt-meta p {
-  margin: 3px 0;
+.btn-record:hover {
+  background: #1249a8;
 }
 
-.debt-note {
-  background: #f5f8fb;
-  border-left: 3px solid var(--navy);
-  border-radius: 0 8px 8px 0;
-  padding: 8px 10px;
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--slate);
+.btn-show {
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  cursor: pointer;
 }
 
-/* ---------- Payments ---------- */
-
-.payments-title {
-  margin: 16px 0 6px;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
+.btn-show:hover {
+  background: var(--bg);
 }
 
-.payment-row {
+/* ---------- Folded card (whole card is one button) ---------- */
+
+.debt-card-folded {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 2px;
-  border-top: 1px solid var(--border);
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
 }
 
-.payment-row .pay-amount {
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.debt-card-folded:hover {
+  background: #fbfcfe;
 }
 
-.payment-row .pay-date {
-  color: var(--slate);
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.payment-row .pay-note {
+.folded-main {
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--muted);
-  font-size: 13px;
+}
+
+.folded-name {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.add-payment-btn {
-  margin-top: 10px;
+.folded-date {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+.folded-amount {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.folded-label {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+}
+
+.folded-value {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.folded-chevron {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--dim);
+}
+
+/* ---------- Payment list ---------- */
+
+.payments {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.payment-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-left: -8px;
+  margin-right: -8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.payment-row:last-child {
+  border-bottom: 0;
+}
+
+.payment-row.menu-open {
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+
+.pay-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pay-line {
+  display: flex;
+  align-items: baseline;
+}
+
+.pay-amount {
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.pay-date {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  margin-left: 16px;
+  white-space: nowrap;
+}
+
+.pay-note {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+
+.payments-empty {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin: 0;
 }
 
 /* ---------- Three-dot menu ---------- */
 
-.menu-btn {
-  appearance: none;
+.menu-anchor {
+  position: relative;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+}
+
+.menu-btn {
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--slate);
-  font-size: 19px;
+  color: var(--dim);
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
-  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 
 .menu-btn:hover {
-  background: #eef2f6;
-  color: var(--ink);
+  background: var(--bg);
+}
+
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  z-index: 5;
 }
 
 .menu {
-  position: fixed;
-  z-index: 60;
-  min-width: 170px;
-  background: #fff;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  margin-top: 4px;
+  min-width: 128px;
+  z-index: 10;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(15, 42, 68, 0.22);
-  padding: 5px;
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(15, 27, 45, 0.16);
+  overflow: hidden;
 }
 
 .menu button {
   display: block;
   width: 100%;
-  appearance: none;
+  text-align: left;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 8px 16px;
   border: 0;
   background: none;
-  text-align: left;
-  padding: 9px 12px;
-  font-size: 14.5px;
-  font-family: inherit;
-  color: var(--ink);
-  border-radius: 8px;
   cursor: pointer;
+  color: var(--text);
 }
 
 .menu button:hover {
-  background: #f0f4f8;
+  background: var(--bg);
 }
 
 .menu button.danger {
-  color: var(--red);
+  color: var(--danger);
 }
 
-.menu button.danger:hover {
-  background: var(--red-soft);
-}
+/* ---------- Forms (inline) ---------- */
 
-/* ---------- Modal (forms + warnings) ---------- */
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: rgba(11, 31, 51, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.debt-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 16px;
+  box-shadow: 0 2px 12px rgba(15, 27, 45, 0.06);
 }
 
-.modal {
-  width: 100%;
-  max-width: 460px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 18px 50px rgba(11, 31, 51, 0.35);
-  padding: 20px;
+.debt-form h2 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--text);
 }
 
-.modal h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
+.form-grid {
+  display: grid;
+  gap: 12px;
 }
 
-.modal .modal-sub {
-  margin: 0 0 14px;
-  color: var(--slate);
-  font-size: 14.5px;
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 
-/* Warning variant: strong, centred, coloured. */
-.modal-warning {
-  text-align: center;
-}
-
-.modal-warning .warn-icon {
-  width: 58px;
-  height: 58px;
-  margin: 2px auto 12px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  font-weight: 800;
-  color: #fff;
-}
-
-.modal-warning.warn-delete .warn-icon {
-  background: var(--red);
-}
-
-.modal-warning.warn-edit .warn-icon {
-  background: var(--amber);
-}
-
-.modal-warning h2 {
-  font-size: 21px;
-}
-
-.modal-warning .warn-body {
-  color: var(--slate);
-  font-size: 15px;
-  margin: 8px 0 18px;
-}
-
-.modal-warning .warn-body strong {
-  color: var(--ink);
-}
-
-.modal-actions {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-
-.modal-warning .modal-actions {
-  justify-content: center;
-}
-
-.modal-actions .btn {
-  min-width: 110px;
-}
-
-/* Forms */
-.form-field {
-  margin-bottom: 12px;
+.form-row-amount {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: 12px;
 }
 
 .form-field label {
   display: block;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--slate);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
   margin-bottom: 4px;
 }
 
 .form-field input,
-.form-field textarea,
 .form-field select {
   width: 100%;
-  padding: 10px 12px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 15.5px;
+  background: var(--bg);
+  padding: 8px 12px;
+  font-size: 16px;
+  line-height: 24px;
   font-family: inherit;
-  color: var(--ink);
-  background: #fff;
+  color: var(--text);
 }
 
 .form-field input:focus,
-.form-field textarea:focus,
 .form-field select:focus {
-  outline: 2px solid var(--navy);
+  outline: 2px solid var(--accent);
   outline-offset: 0;
-  border-color: var(--navy);
+  border-color: var(--accent);
 }
 
-.form-field .hint {
-  font-size: 12.5px;
-  color: var(--muted);
-  margin-top: 3px;
+.form-field input:disabled,
+.form-field select:disabled {
+  opacity: 0.6;
 }
 
 .form-error {
-  display: none;
-  background: var(--red-soft);
-  color: var(--red-dark);
-  border-radius: 8px;
-  padding: 9px 12px;
+  color: var(--danger);
   font-size: 14px;
-  margin-bottom: 12px;
+  line-height: 20px;
+  margin: 4px 0 0;
 }
 
-.form-error.show {
-  display: block;
+.form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
 }
 
-/* ---------- Export / backup ---------- */
+.btn-primary {
+  flex: 1;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 24px;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  cursor: pointer;
+}
 
-.export-box {
-  margin-top: 22px;
-  background: var(--surface);
+.btn-primary:hover {
+  background: #1249a8;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 16px 18px;
+  padding: 8px 16px;
+  cursor: pointer;
 }
 
-.export-box h2 {
-  margin: 0 0 6px;
-  font-size: 16px;
+.btn-secondary:hover {
+  background: var(--bg);
 }
 
-.export-note {
-  margin: 0 0 10px;
-  color: var(--slate);
+/* Payment form (inside the card) */
+.payment-form {
+  margin-top: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 12px;
+}
+
+.payment-form h3 {
   font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--text);
 }
 
-.export-link {
-  display: inline-block;
-  color: var(--navy);
-  font-weight: 800;
-  font-size: 15px;
+.payment-form .form-field input {
+  background: var(--surface);
 }
 
-.export-link:hover {
-  color: var(--navy-soft);
-}
-
-.updated-at {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.export-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
+.payment-form .form-actions {
   margin-top: 12px;
 }
 
-.export-hint {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 13px;
+/* ---------- Warning dialog ---------- */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 16px;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 384px;
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--dialog-tone, var(--dialog-edit));
+  background: var(--surface);
+  padding: 24px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+}
+
+.dialog-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--dialog-tone, var(--dialog-edit));
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dialog-title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  margin: 16px 0 0;
+  color: var(--text);
+}
+
+.dialog-message {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dim);
+  margin: 8px 0 0;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.dialog-actions .btn-dialog {
+  flex: 1;
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.dialog-cancel {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.dialog-cancel:hover {
+  background: var(--bg);
+}
+
+.dialog-confirm {
+  background: var(--dialog-tone, var(--dialog-edit));
+  border: 0;
+  color: #fff;
+  font-weight: 600;
+}
+
+.dialog-cancel:disabled,
+.dialog-confirm:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- Footer line ---------- */
+
+.footer-line {
+  margin: 24px 0 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+}
+
+/* ---------- Export area ---------- */
+
+.export-area {
+  margin-top: 24px;
+  text-align: center;
+}
+
+.export-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.export-link {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.import-link {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+}
+
+.export-updated {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dim);
+}
+
+.export-updated .check {
+  color: var(--paid);
+  font-weight: 700;
 }
 
 /* ---------- Empty state ---------- */
 
-.empty-state {
+.empty-card {
   background: var(--surface);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
-  padding: 26px 18px;
+  padding: 24px;
   text-align: center;
-  color: var(--slate);
+}
+
+.empty-card h2 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text);
+}
+
+.empty-card p {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dim);
+  margin: 8px 0 0;
+}
+
+.empty-card .import-link {
+  display: inline-block;
+  margin-top: 12px;
+}
+
+/* ---------- Spinner ---------- */
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(91, 107, 130, 0.35);
+  border-top-color: var(--dim);
+  animation: spin 0.8s linear infinite;
+}
+
+.toast .spinner {
+  width: 16px;
+  height: 16px;
+  border-color: rgba(244, 246, 250, 0.35);
+  border-top-color: var(--toast-text);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Transient pill notice ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  padding: 10px 16px;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(15, 27, 45, 0.3);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+}
+
+.toast .toast-check {
+  color: #4ade80;
+  font-weight: 700;
 }
 
 /* ---------- Small screens ---------- */
 
 @media (max-width: 520px) {
-  .app-header h1 {
-    font-size: 24px;
+  .form-row-2 {
+    grid-template-columns: 1fr;
   }
 
-  .money-grid {
-    gap: 6px;
-  }
-
-  .money-cell .money-value {
-    font-size: 15px;
-  }
-
-  .modal-actions {
-    flex-direction: column-reverse;
-  }
-
-  .modal-actions .btn {
-    width: 100%;
+  .amount-value {
+    font-size: 26px;
+    line-height: 32px;
   }
 }

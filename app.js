@@ -7,30 +7,45 @@
  * The app starts EMPTY: there is no seed data and no data file. The user
  * adds their own debts. A JSON backup is generated automatically after
  * every change and offered as a real file download (Blob + <a download>).
+ * The backup filename is dated (debt-tracker-export-YYYY-MM-DD.json).
  */
 
 'use strict';
 
 var STORAGE_KEY = 'debt-tracker-v1';
-var EXPORT_FILENAME = 'debt-tracker-backup.json';
 
 /* Currency symbols. Anything else is shown as "CODE 123". */
 var CURRENCY_SYMBOLS = {
   GBP: '£',
   USD: '$',
   EUR: '€',
-  AED: 'AED ',
   SAR: 'SAR ',
+  AED: 'AED ',
+  EGP: 'EGP ',
+  KWD: 'KWD ',
+  QAR: 'QAR ',
+  JOD: 'JOD ',
+  TRY: 'TRY ',
 };
 
-var COMMON_CURRENCIES = ['GBP', 'USD', 'EUR', 'AED', 'SAR'];
+var CURRENCIES = ['GBP', 'USD', 'EUR', 'SAR', 'AED', 'EGP', 'KWD', 'QAR', 'JOD', 'TRY'];
 
 /* ---------------- State ---------------- */
 
 var state = { debts: [] };
 
-/* Collapsed card ids. UI state only: kept in memory, never saved. */
-var collapsedIds = {};
+/* UI-only state. Never saved. */
+var ui = {
+  /* Accordion: id of the open card when there is more than one debt.
+     Null means all cards start folded. A single debt is always open. */
+  openId: null,
+  /* debtId -> true when that debt's payment list is shown. */
+  paymentsOpen: {},
+  /* null | { mode: 'add' } | { mode: 'edit', debtId } */
+  debtForm: null,
+  /* null | { debtId, paymentId } (paymentId null = a new payment) */
+  paymentForm: null,
+};
 
 /* ---------------- Small helpers ---------------- */
 
@@ -59,11 +74,12 @@ function centsToDecimalString(cents) {
   return (cents / 100).toString();
 }
 
-/* Whole amounts without trailing zeros. */
+/* Whole amounts show no decimals (£425, £1,000); otherwise two decimals. */
 function formatMoney(cents, currency) {
   var value = cents / 100;
+  var isWhole = cents % 100 === 0;
   var text = value.toLocaleString('en-GB', {
-    minimumFractionDigits: 0,
+    minimumFractionDigits: isWhole ? 0 : 2,
     maximumFractionDigits: 2,
   });
   var symbol = CURRENCY_SYMBOLS[currency];
@@ -83,12 +99,38 @@ function formatDate(iso) {
   });
 }
 
+/* Date -> "18:06" (24-hour client time). */
+function formatTimeHHMM(date) {
+  return date.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
 function el(tag, className, text) {
   var node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
 }
+
+function chevronSVG(up) {
+  return (
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="' +
+    (up ? '18 15 12 9 6 15' : '6 9 12 15 18 9') +
+    '"/></svg>'
+  );
+}
+
+var WARN_TRIANGLE_SVG =
+  '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" ' +
+  'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ' +
+  'aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 ' +
+  '1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/>' +
+  '<line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
 
 /* ---------------- Persistence ---------------- */
 
@@ -173,9 +215,10 @@ function isSettled(debt) {
   return remainingCents(debt) <= 0;
 }
 
+/* Floored, so £575 of £1,000 is 57% (not 58%). */
 function percentPaid(debt) {
   if (debt.principalCents <= 0) return 0;
-  return Math.min(100, Math.round((paidCents(debt) / debt.principalCents) * 100));
+  return Math.min(100, Math.floor((paidCents(debt) / debt.principalCents) * 100));
 }
 
 /* Open debts first, then newest first. */
@@ -188,10 +231,12 @@ function sortedDebts() {
   });
 }
 
-/* Newest payment first. */
+/* Newest payment first; on the same date, the larger payment first. */
 function sortedPayments(debt) {
   return debt.payments.slice().sort(function (a, b) {
-    return String(b.paidDate || '').localeCompare(String(a.paidDate || ''));
+    var d = String(b.paidDate || '').localeCompare(String(a.paidDate || ''));
+    if (d !== 0) return d;
+    return b.amountCents - a.amountCents;
   });
 }
 
@@ -199,28 +244,41 @@ function dueBadge(debt) {
   if (isSettled(debt)) return { cls: 'badge-settled', text: 'Settled' };
   if (!debt.dueDate) return null;
   var today = todayISO();
-  if (debt.dueDate < today) return { cls: 'badge-overdue', text: 'Overdue' };
-  var diffDays =
-    (new Date(debt.dueDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000;
-  if (diffDays <= 7) return { cls: 'badge-due-soon', text: 'Due soon' };
+  if (debt.dueDate < today) {
+    return { cls: 'badge-warn', text: 'Overdue · due ' + formatDate(debt.dueDate) };
+  }
+  var diffDays = Math.round(
+    (new Date(debt.dueDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000,
+  );
+  if (diffDays === 0) return { cls: 'badge-warn', text: 'Due today' };
+  if (diffDays <= 30) {
+    return {
+      cls: 'badge-warn',
+      text:
+        'Due in ' +
+        diffDays +
+        (diffDays === 1 ? ' day' : ' days') +
+        ' · ' +
+        formatDate(debt.dueDate),
+    };
+  }
   return { cls: 'badge-due', text: 'Due ' + formatDate(debt.dueDate) };
 }
 
 /* ---------------- DOM references ---------------- */
 
-var totalsEl = document.getElementById('totals');
+var summaryEl = document.getElementById('summary');
+var addAreaEl = document.getElementById('add-area');
 var debtsListEl = document.getElementById('debts-list');
-var emptyStateEl = document.getElementById('empty-state');
-var modalRoot = document.getElementById('modal-root');
-var menuRoot = document.getElementById('menu-root');
-var exportLink = document.getElementById('export-link');
-var exportNotice = document.getElementById('export-notice');
-var exportUpdatedAt = document.getElementById('export-updated-at');
-var importBtn = document.getElementById('import-btn');
+var footerLineEl = document.getElementById('footer-line');
+var exportAreaEl = document.getElementById('export-area');
+var dialogRoot = document.getElementById('dialog-root');
+var toastRoot = document.getElementById('toast-root');
 var importFile = document.getElementById('import-file');
-var copyJsonBtn = document.getElementById('copy-json-btn');
-var addDebtBtn = document.getElementById('add-debt-btn');
 
+/* Rebuilt by renderExport on every render. */
+var exportLinkEl = null;
+var exportUpdatedEl = null;
 var currentExportUrl = null;
 
 /* ---------------- Export / backup ---------------- */
@@ -238,304 +296,119 @@ function exportJSON() {
   return JSON.stringify(buildExportData(), null, 2);
 }
 
-/* Regenerates the backup after every change. The link is a real file
-   download (Blob + <a download>), which works on a real HTTPS host. */
-function refreshExport(notice) {
+function exportFilename() {
+  return 'debt-tracker-export-' + todayISO() + '.json';
+}
+
+function setExportUpdatedLine(updating) {
+  if (!exportUpdatedEl) return;
+  exportUpdatedEl.replaceChildren();
+  if (updating) {
+    exportUpdatedEl.appendChild(el('span', 'spinner'));
+    exportUpdatedEl.appendChild(
+      el('span', null, 'Updating this file with your latest change…'),
+    );
+  } else {
+    exportUpdatedEl.appendChild(el('span', 'check', '✓'));
+    exportUpdatedEl.appendChild(
+      el(
+        'span',
+        null,
+        'Updated at ' +
+          formatTimeHHMM(new Date()) +
+          ' — this file includes your latest change.',
+      ),
+    );
+  }
+}
+
+/* Regenerates the backup file and points the download link at it. */
+function refreshExport() {
+  if (!exportLinkEl || !exportUpdatedEl) return;
   var json = exportJSON();
   var blob = new Blob([json], { type: 'application/json' });
   if (currentExportUrl) URL.revokeObjectURL(currentExportUrl);
   currentExportUrl = URL.createObjectURL(blob);
-  exportLink.href = currentExportUrl;
-  exportLink.setAttribute('download', EXPORT_FILENAME);
-  exportUpdatedAt.textContent = new Date().toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  if (notice) {
-    exportNotice.textContent = notice;
-    exportNotice.style.color = '';
+  exportLinkEl.href = currentExportUrl;
+  exportLinkEl.setAttribute('download', exportFilename());
+  exportLinkEl.textContent = 'Download ' + exportFilename();
+  setExportUpdatedLine(false);
+}
+
+/* ---------------- Transient pill notice ---------------- */
+
+var toastTimer = null;
+var toastEl = null;
+
+function hideToast() {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
   }
+  if (toastEl && toastEl.parentNode) toastEl.parentNode.removeChild(toastEl);
+  toastEl = null;
 }
 
-function setNotice(text, isError) {
-  exportNotice.textContent = text;
-  exportNotice.style.color = isError ? 'var(--red)' : '';
+function showToastUpdating() {
+  hideToast();
+  toastEl = el('div', 'toast');
+  toastEl.appendChild(el('span', 'spinner'));
+  toastEl.appendChild(el('span', null, 'Updating your download file…'));
+  toastRoot.appendChild(toastEl);
 }
 
-/* Runs after any data change: save, re-render, refresh the backup. */
-function commit(notice) {
+function showToastUpdated() {
+  hideToast();
+  toastEl = el('div', 'toast');
+  toastEl.appendChild(el('span', 'toast-check', '✓'));
+  toastEl.appendChild(el('span', null, 'Download file updated'));
+  toastRoot.appendChild(toastEl);
+  toastTimer = setTimeout(hideToast, 5000);
+}
+
+function showToastError(message) {
+  hideToast();
+  toastEl = el('div', 'toast');
+  toastEl.appendChild(el('span', null, message));
+  toastRoot.appendChild(toastEl);
+  toastTimer = setTimeout(hideToast, 5000);
+}
+
+/* Runs after any data change: save, re-render, rebuild the backup with
+   the updating -> updated notice. */
+function commit() {
   saveState();
   render();
-  refreshExport(notice || 'Backup updated just now.');
-}
-
-/* ---------------- Rendering ---------------- */
-
-function render() {
-  renderTotals();
-  renderDebts();
-  emptyStateEl.hidden = state.debts.length !== 0;
-}
-
-function renderTotals() {
-  totalsEl.replaceChildren();
-  totalsEl.appendChild(el('h2', null, 'Totals'));
-
-  if (state.debts.length === 0) {
-    var note = el('p', null, 'No debts yet.');
-    note.style.color = 'var(--muted)';
-    note.style.margin = '0';
-    totalsEl.appendChild(note);
-    return;
-  }
-
-  var remainingByCurrency = {};
-  var paidByCurrency = {};
-  state.debts.forEach(function (debt) {
-    var rem = remainingCents(debt);
-    var paid = paidCents(debt);
-    remainingByCurrency[debt.currency] =
-      (remainingByCurrency[debt.currency] || 0) + rem;
-    paidByCurrency[debt.currency] = (paidByCurrency[debt.currency] || 0) + paid;
-  });
-
-  Object.keys(remainingByCurrency)
-    .sort()
-    .forEach(function (currency) {
-      var row = el('div', 'total-row total-remaining');
-      row.appendChild(el('span', 'label', 'Total remaining · ' + currency));
-      row.appendChild(
-        el('span', 'value', formatMoney(remainingByCurrency[currency], currency)),
-      );
-      totalsEl.appendChild(row);
-    });
-
-  Object.keys(paidByCurrency)
-    .sort()
-    .forEach(function (currency) {
-      var row = el('div', 'total-row total-paid');
-      row.appendChild(el('span', 'label', 'Total paid · ' + currency));
-      row.appendChild(
-        el('span', 'value', formatMoney(paidByCurrency[currency], currency)),
-      );
-      totalsEl.appendChild(row);
-    });
-}
-
-function renderDebts() {
-  debtsListEl.replaceChildren();
-  var debts = sortedDebts();
-  var collapsible = debts.length > 1;
-  debts.forEach(function (debt) {
-    debtsListEl.appendChild(buildDebtCard(debt, collapsible));
-  });
-}
-
-function buildDebtCard(debt, collapsible) {
-  var settled = isSettled(debt);
-  var collapsed = !!collapsedIds[debt.id];
-
-  var card = el('article', 'debt-card');
-  if (collapsed) card.classList.add('collapsed');
-  if (settled) card.classList.add('settled');
-
-  /* Header: tap to collapse (only when there is more than one debt). */
-  var header = el('div', 'debt-header');
-  if (collapsible) {
-    header.setAttribute('role', 'button');
-    header.setAttribute('tabindex', '0');
-    header.setAttribute(
-      'aria-expanded',
-      collapsed ? 'false' : 'true',
-    );
-    header.addEventListener('click', function () {
-      toggleCollapse(debt.id);
-    });
-    header.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        toggleCollapse(debt.id);
-      }
-    });
-  }
-
-  var chevron = el('span', 'chevron', '▾');
-  chevron.setAttribute('aria-hidden', 'true');
-  if (!collapsible) chevron.style.visibility = 'hidden';
-  header.appendChild(chevron);
-
-  header.appendChild(el('span', 'person', debt.person));
-
-  var headerRemaining = el(
-    'span',
-    'header-remaining',
-    settled
-      ? 'Settled'
-      : formatMoney(remainingCents(debt), debt.currency),
-  );
-  header.appendChild(headerRemaining);
-
-  var menuBtn = el('button', 'menu-btn', '⋮');
-  menuBtn.type = 'button';
-  menuBtn.setAttribute('aria-label', 'Options for debt to ' + debt.person);
-  menuBtn.addEventListener('click', function (event) {
-    event.stopPropagation();
-    openMenu(menuBtn, [
-      {
-        label: 'Edit debt',
-        onClick: function () {
-          confirmEditDebt(debt);
-        },
-      },
-      {
-        label: 'Delete debt',
-        danger: true,
-        onClick: function () {
-          confirmDeleteDebt(debt);
-        },
-      },
-    ]);
-  });
-  header.appendChild(menuBtn);
-
-  card.appendChild(header);
-
-  /* Body. */
-  var body = el('div', 'debt-body');
-
-  var badge = dueBadge(debt);
-  if (badge) body.appendChild(el('span', 'badge ' + badge.cls, badge.text));
-
-  var grid = el('div', 'money-grid');
-  grid.appendChild(moneyCell('Principal', formatMoney(debt.principalCents, debt.currency), ''));
-  grid.appendChild(
-    moneyCell('Paid', formatMoney(paidCents(debt), debt.currency), 'paid'),
-  );
-  grid.appendChild(
-    moneyCell(
-      'Remaining',
-      formatMoney(remainingCents(debt), debt.currency),
-      'remaining',
-    ),
-  );
-  body.appendChild(grid);
-
-  var pct = percentPaid(debt);
-  var progressWrap = el('div', 'progress-wrap');
-  var progressMeta = el('div', 'progress-meta');
-  progressMeta.appendChild(el('strong', null, pct + '% paid'));
-  progressMeta.appendChild(
-    el(
-      'span',
-      null,
-      settled
-        ? 'Settled'
-        : formatMoney(remainingCents(debt), debt.currency) + ' left',
-    ),
-  );
-  progressWrap.appendChild(progressMeta);
-  var track = el('div', 'progress-track');
-  var fill = el('div', 'progress-fill');
-  fill.style.width = pct + '%';
-  track.appendChild(fill);
-  progressWrap.appendChild(track);
-  body.appendChild(progressWrap);
-
-  var meta = el('div', 'debt-meta');
-  meta.appendChild(el('p', null, 'Started ' + formatDate(debt.startDate)));
-  if (debt.dueDate) {
-    meta.appendChild(el('p', null, 'Due ' + formatDate(debt.dueDate)));
-  }
-  body.appendChild(meta);
-
-  if (debt.note) body.appendChild(el('p', 'debt-note', debt.note));
-
-  var paymentsTitle = el(
-    'h3',
-    'payments-title',
-    'Payments (' + debt.payments.length + ')',
-  );
-  body.appendChild(paymentsTitle);
-
-  sortedPayments(debt).forEach(function (payment) {
-    body.appendChild(buildPaymentRow(debt, payment));
-  });
-
-  var addPaymentBtn = el('button', 'btn btn-ghost add-payment-btn', '+ Add payment');
-  addPaymentBtn.type = 'button';
-  addPaymentBtn.addEventListener('click', function () {
-    openPaymentForm(debt, null);
-  });
-  body.appendChild(addPaymentBtn);
-
-  card.appendChild(body);
-  return card;
-}
-
-function moneyCell(label, value, modifier) {
-  var cell = el('div', 'money-cell' + (modifier ? ' ' + modifier : ''));
-  cell.appendChild(el('div', 'money-label', label));
-  cell.appendChild(el('div', 'money-value', value));
-  return cell;
-}
-
-function buildPaymentRow(debt, payment) {
-  var row = el('div', 'payment-row');
-  row.appendChild(
-    el('span', 'pay-amount', formatMoney(payment.amountCents, debt.currency)),
-  );
-  row.appendChild(el('span', 'pay-date', formatDate(payment.paidDate)));
-  if (payment.note) row.appendChild(el('span', 'pay-note', payment.note));
-
-  var menuBtn = el('button', 'menu-btn', '⋮');
-  menuBtn.type = 'button';
-  menuBtn.setAttribute('aria-label', 'Options for this payment');
-  menuBtn.addEventListener('click', function (event) {
-    event.stopPropagation();
-    openMenu(menuBtn, [
-      {
-        label: 'Edit payment',
-        onClick: function () {
-          confirmEditPayment(debt, payment);
-        },
-      },
-      {
-        label: 'Delete payment',
-        danger: true,
-        onClick: function () {
-          confirmDeletePayment(debt, payment);
-        },
-      },
-    ]);
-  });
-  row.appendChild(menuBtn);
-  return row;
-}
-
-function toggleCollapse(debtId) {
-  if (collapsedIds[debtId]) delete collapsedIds[debtId];
-  else collapsedIds[debtId] = true;
-  renderDebts();
+  setExportUpdatedLine(true);
+  showToastUpdating();
+  setTimeout(function () {
+    refreshExport();
+    showToastUpdated();
+  }, 500);
 }
 
 /* ---------------- Three-dot menu ---------------- */
 
-var menuCleanup = null;
+var openMenuState = null;
 
-function closeMenu() {
-  menuRoot.replaceChildren();
-  if (menuCleanup) {
-    menuCleanup();
-    menuCleanup = null;
-  }
+function onMenuKey(event) {
+  if (event.key === 'Escape') closeMenu();
 }
 
-function openMenu(anchorBtn, items) {
-  closeMenu();
+function closeMenu() {
+  if (!openMenuState) return;
+  var s = openMenuState;
+  openMenuState = null;
+  if (s.menuEl && s.menuEl.parentNode) s.menuEl.parentNode.removeChild(s.menuEl);
+  if (s.backdropEl && s.backdropEl.parentNode) {
+    s.backdropEl.parentNode.removeChild(s.backdropEl);
+  }
+  if (s.highlightEl) s.highlightEl.classList.remove('menu-open');
+  document.removeEventListener('keydown', onMenuKey, true);
+}
 
+function openMenu(anchorEl, items, highlightEl) {
+  closeMenu();
   var menu = el('div', 'menu');
   menu.setAttribute('role', 'menu');
   items.forEach(function (item) {
@@ -548,239 +421,648 @@ function openMenu(anchorBtn, items) {
     });
     menu.appendChild(btn);
   });
-  menuRoot.appendChild(menu);
-
-  /* Position under the button, clamped to the viewport. */
-  var rect = anchorBtn.getBoundingClientRect();
-  var menuWidth = menu.offsetWidth || 170;
-  var left = Math.max(
-    8,
-    Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8),
-  );
-  var top = rect.bottom + 4;
-  if (top + menu.offsetHeight > window.innerHeight - 8) {
-    top = Math.max(8, rect.top - menu.offsetHeight - 4);
-  }
-  menu.style.left = left + 'px';
-  menu.style.top = top + 'px';
-
-  var onDocClick = function (event) {
-    if (!menu.contains(event.target) && event.target !== anchorBtn) closeMenu();
-  };
-  var onKey = function (event) {
-    if (event.key === 'Escape') closeMenu();
-  };
-  document.addEventListener('click', onDocClick);
-  document.addEventListener('keydown', onKey);
-  menuCleanup = function () {
-    document.removeEventListener('click', onDocClick);
-    document.removeEventListener('keydown', onKey);
+  var backdrop = el('div', 'menu-backdrop');
+  backdrop.addEventListener('click', closeMenu);
+  document.body.appendChild(backdrop);
+  anchorEl.appendChild(menu);
+  if (highlightEl) highlightEl.classList.add('menu-open');
+  document.addEventListener('keydown', onMenuKey, true);
+  openMenuState = {
+    anchor: anchorEl,
+    menuEl: menu,
+    backdropEl: backdrop,
+    highlightEl: highlightEl || null,
   };
 }
 
-/* ---------------- Modals ---------------- */
-
-/* A strong, centred, coloured warning shown BEFORE any edit or delete.
-   Edit and delete get the same treatment: an icon, a clear question, and
-   an explicit confirm button. Nothing is changed until the user confirms. */
-function openWarning(options) {
-  closeModal();
-  var overlay = el('div', 'modal-overlay');
-  var modal = el(
-    'div',
-    'modal modal-warning ' + (options.kind === 'delete' ? 'warn-delete' : 'warn-edit'),
-  );
-
-  var icon = el('div', 'warn-icon', options.kind === 'delete' ? '!' : '✎');
-  icon.setAttribute('aria-hidden', 'true');
-  modal.appendChild(icon);
-  modal.appendChild(el('h2', null, options.title));
-
-  var body = el('p', 'warn-body');
-  options.bodyParts.forEach(function (part) {
-    if (typeof part === 'string') body.appendChild(document.createTextNode(part));
-    else body.appendChild(el('strong', null, part.strong));
+function buildMenuAnchor(items, highlightEl, ariaLabel) {
+  var anchor = el('div', 'menu-anchor');
+  var btn = el('button', 'menu-btn', '⋮');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', ariaLabel);
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    if (openMenuState && openMenuState.anchor === anchor) {
+      closeMenu();
+      return;
+    }
+    openMenu(anchor, items, highlightEl);
   });
-  modal.appendChild(body);
+  anchor.appendChild(btn);
+  return anchor;
+}
 
-  var actions = el('div', 'modal-actions');
-  var cancelBtn = el('button', 'btn btn-ghost', 'Cancel');
+/* ---------------- Warning dialog ---------------- */
+
+/* One shared dialog for edit-debt, delete-debt, edit-payment and
+   delete-payment. Tones are fixed: edit amber #d97706, delete red #dc2626. */
+var dialogCleanup = null;
+
+function closeDialog() {
+  dialogRoot.replaceChildren();
+  if (dialogCleanup) {
+    dialogCleanup();
+    dialogCleanup = null;
+  }
+}
+
+function openWarningDialog(options) {
+  closeDialog();
+  var tone = options.kind === 'delete' ? '#dc2626' : '#d97706';
+  var overlay = el('div', 'dialog-overlay');
+  var dialog = el('div', 'dialog');
+  dialog.style.setProperty('--dialog-tone', tone);
+
+  var icon = el('div', 'dialog-icon');
+  icon.innerHTML = WARN_TRIANGLE_SVG;
+  dialog.appendChild(icon);
+  dialog.appendChild(el('h2', 'dialog-title', options.title));
+  dialog.appendChild(el('p', 'dialog-message', options.message));
+
+  var actions = el('div', 'dialog-actions');
+  var cancelBtn = el('button', 'btn-dialog dialog-cancel', 'Cancel');
   cancelBtn.type = 'button';
-  cancelBtn.addEventListener('click', closeModal);
-  var confirmBtn = el(
-    'button',
-    'btn ' + (options.kind === 'delete' ? 'btn-danger' : 'btn-warn'),
-    options.confirmLabel,
-  );
+  var confirmBtn = el('button', 'btn-dialog dialog-confirm', options.confirmLabel);
   confirmBtn.type = 'button';
+  cancelBtn.addEventListener('click', closeDialog);
   confirmBtn.addEventListener('click', function () {
-    closeModal();
-    options.onConfirm();
+    cancelBtn.disabled = true;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Working…';
+    setTimeout(function () {
+      closeDialog();
+      options.onConfirm();
+    }, 150);
   });
   actions.appendChild(cancelBtn);
   actions.appendChild(confirmBtn);
-  modal.appendChild(actions);
+  dialog.appendChild(actions);
 
-  overlay.appendChild(modal);
+  overlay.appendChild(dialog);
   overlay.addEventListener('click', function (event) {
-    if (event.target === overlay) closeModal();
+    if (event.target === overlay) closeDialog();
   });
-  modalRoot.appendChild(overlay);
+  dialogRoot.appendChild(overlay);
+
+  var onKey = function (event) {
+    if (event.key === 'Escape') closeDialog();
+  };
+  document.addEventListener('keydown', onKey);
+  dialogCleanup = function () {
+    document.removeEventListener('keydown', onKey);
+  };
   confirmBtn.focus();
 }
 
-function closeModal() {
-  modalRoot.replaceChildren();
+/* ---------------- Rendering ---------------- */
+
+function render() {
+  closeMenu();
+  renderSummary();
+  renderAddArea();
+  renderDebts();
+  renderFooter();
+  renderExport();
 }
 
-document.addEventListener('keydown', function (event) {
-  if (event.key === 'Escape') closeModal();
-});
+function renderSummary() {
+  summaryEl.replaceChildren();
+  if (state.debts.length === 0) {
+    var empty = el('div', 'summary-block');
+    empty.appendChild(el('div', 'summary-label', 'Total still owed'));
+    empty.appendChild(el('div', 'summary-amount', 'Nothing owed'));
+    summaryEl.appendChild(empty);
+    return;
+  }
 
-function formField(labelText, input, hint) {
+  var byCurrency = {};
+  state.debts.forEach(function (debt) {
+    var c = byCurrency[debt.currency];
+    if (!c) {
+      c = byCurrency[debt.currency] = {
+        remaining: 0,
+        paid: 0,
+        principal: 0,
+        open: 0,
+      };
+    }
+    c.remaining += remainingCents(debt);
+    c.paid += paidCents(debt);
+    c.principal += debt.principalCents;
+    if (!isSettled(debt)) c.open += 1;
+  });
+
+  Object.keys(byCurrency)
+    .sort(function (a, b) {
+      return byCurrency[b].remaining - byCurrency[a].remaining;
+    })
+    .forEach(function (currency) {
+      var t = byCurrency[currency];
+      var pct =
+        t.principal > 0 ? Math.floor((t.paid / t.principal) * 100) : 0;
+      var block = el('div', 'summary-block');
+      block.appendChild(el('div', 'summary-label', 'Total still owed'));
+      block.appendChild(
+        el('div', 'summary-amount', formatMoney(t.remaining, currency)),
+      );
+      var track = el('div', 'summary-track');
+      var fill = el('div', 'summary-fill');
+      fill.style.width = pct + '%';
+      track.appendChild(fill);
+      block.appendChild(track);
+      var openWord = t.open === 1 ? '1 open debt' : t.open + ' open debts';
+      block.appendChild(
+        el(
+          'div',
+          'summary-sub',
+          formatMoney(t.paid, currency) +
+            ' paid of ' +
+            formatMoney(t.principal, currency) +
+            ' · ' +
+            pct +
+            '% · ' +
+            openWord,
+        ),
+      );
+      summaryEl.appendChild(block);
+    });
+}
+
+function renderAddArea() {
+  addAreaEl.replaceChildren();
+  if (ui.debtForm && ui.debtForm.mode === 'add') {
+    addAreaEl.appendChild(buildDebtForm(null));
+    return;
+  }
+  var btn = el('button', 'btn-add', '+ Add a debt');
+  btn.type = 'button';
+  btn.addEventListener('click', function () {
+    ui.debtForm = { mode: 'add' };
+    render();
+    var first = addAreaEl.querySelector('input');
+    if (first) first.focus();
+  });
+  addAreaEl.appendChild(btn);
+}
+
+function renderDebts() {
+  debtsListEl.replaceChildren();
+  if (state.debts.length === 0) {
+    var empty = el('div', 'empty-card');
+    empty.appendChild(el('h2', null, 'No debts recorded yet'));
+    empty.appendChild(
+      el(
+        'p',
+        null,
+        'Add the first one above: who you owe, the principal amount, and then log each payment as you make it.',
+      ),
+    );
+    var impEmpty = el('button', 'import-link', 'Import backup…');
+    impEmpty.type = 'button';
+    impEmpty.addEventListener('click', function () {
+      importFile.click();
+    });
+    empty.appendChild(impEmpty);
+    debtsListEl.appendChild(empty);
+    return;
+  }
+  sortedDebts().forEach(function (debt) {
+    if (
+      ui.debtForm &&
+      ui.debtForm.mode === 'edit' &&
+      ui.debtForm.debtId === debt.id
+    ) {
+      debtsListEl.appendChild(buildDebtForm(debt));
+    } else {
+      debtsListEl.appendChild(buildDebtCard(debt));
+    }
+  });
+}
+
+function renderFooter() {
+  var open = state.debts.filter(function (d) {
+    return !isSettled(d);
+  }).length;
+  var settled = state.debts.length - open;
+  var openWord = open === 1 ? '1 debt still open' : open + ' debts still open';
+  footerLineEl.textContent = openWord + ' · ' + settled + ' settled';
+}
+
+function renderExport() {
+  exportAreaEl.replaceChildren();
+  exportLinkEl = null;
+  exportUpdatedEl = null;
+  if (state.debts.length === 0) {
+    exportAreaEl.hidden = true;
+    return;
+  }
+  exportAreaEl.hidden = false;
+
+  var links = el('div', 'export-links');
+  var dl = el('a', 'export-link', 'Download ' + exportFilename());
+  dl.href = '#';
+  dl.setAttribute('download', exportFilename());
+  links.appendChild(dl);
+
+  var imp = el('button', 'import-link', 'Import backup…');
+  imp.type = 'button';
+  imp.addEventListener('click', function () {
+    importFile.click();
+  });
+  links.appendChild(imp);
+  exportAreaEl.appendChild(links);
+
+  var updated = el('p', 'export-updated');
+  exportAreaEl.appendChild(updated);
+
+  exportLinkEl = dl;
+  exportUpdatedEl = updated;
+  refreshExport();
+}
+
+/* ---------------- Debt cards ---------------- */
+
+function buildDebtCard(debt) {
+  var collapsible = state.debts.length > 1;
+  var isOpen = !collapsible || ui.openId === debt.id;
+  if (collapsible && !isOpen) return buildFoldedCard(debt);
+  return buildOpenCard(debt, collapsible);
+}
+
+function buildFoldedCard(debt) {
+  var card = el('button', 'debt-card debt-card-folded');
+  card.type = 'button';
+  card.setAttribute('aria-expanded', 'false');
+
+  var main = el('span', 'folded-main');
+  main.appendChild(el('span', 'folded-name', debt.person));
+  main.appendChild(el('span', 'folded-date', formatDate(debt.startDate)));
+  card.appendChild(main);
+
+  var amount = el('span', 'folded-amount');
+  amount.appendChild(el('span', 'folded-label', 'Still owed'));
+  amount.appendChild(
+    el('span', 'folded-value', formatMoney(remainingCents(debt), debt.currency)),
+  );
+  card.appendChild(amount);
+
+  var chevron = el('span', 'folded-chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.innerHTML = chevronSVG(false);
+  card.appendChild(chevron);
+
+  card.addEventListener('click', function () {
+    ui.openId = debt.id;
+    render();
+  });
+  return card;
+}
+
+function buildOpenCard(debt, collapsible) {
+  var card = el('article', 'debt-card');
+  var pct = percentPaid(debt);
+
+  /* Header: name + borrowed line on the left, badge + ⋮ on the right. */
+  var header = el('div', 'card-header');
+  var title = el('div', 'card-title' + (collapsible ? ' is-toggle' : ''));
+  if (collapsible) {
+    title.setAttribute('role', 'button');
+    title.setAttribute('tabindex', '0');
+    title.setAttribute('aria-expanded', 'true');
+    title.setAttribute('aria-label', 'Fold the debt to ' + debt.person);
+    var fold = function () {
+      ui.openId = null;
+      render();
+    };
+    title.addEventListener('click', fold);
+    title.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        fold();
+      }
+    });
+  }
+  var nameRow = el('h2', 'card-name');
+  nameRow.appendChild(el('span', 'card-name-text', debt.person));
+  if (collapsible) {
+    var chevron = el('span', 'chevron');
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = chevronSVG(true);
+    nameRow.appendChild(chevron);
+  }
+  title.appendChild(nameRow);
+  var sub = 'Borrowed ' + formatDate(debt.startDate);
+  if (debt.note) sub += ' · ' + debt.note;
+  title.appendChild(el('p', 'card-sub', sub));
+  header.appendChild(title);
+
+  var side = el('div', 'card-header-side');
+  var badge = dueBadge(debt);
+  if (badge) side.appendChild(el('span', 'badge ' + badge.cls, badge.text));
+  side.appendChild(
+    buildMenuAnchor(
+      [
+        {
+          label: 'Edit',
+          onClick: function () {
+            confirmEditDebt(debt);
+          },
+        },
+        {
+          label: 'Delete',
+          danger: true,
+          onClick: function () {
+            confirmDeleteDebt(debt);
+          },
+        },
+      ],
+      null,
+      'Options for debt to ' + debt.person,
+    ),
+  );
+  header.appendChild(side);
+  card.appendChild(header);
+
+  /* Amount row. */
+  var amountRow = el('div', 'amount-row');
+  var left = el('div', 'amount-left');
+  left.appendChild(el('div', 'amount-label', 'Still owed'));
+  left.appendChild(
+    el('div', 'amount-value', formatMoney(remainingCents(debt), debt.currency)),
+  );
+  amountRow.appendChild(left);
+  var right = el('div', 'amount-right');
+  var line1 = el('div', null, 'of ');
+  line1.appendChild(
+    el('span', 'hl-red', formatMoney(debt.principalCents, debt.currency)),
+  );
+  right.appendChild(line1);
+  var line2 = el('div', null);
+  line2.appendChild(
+    el('span', 'hl-green', formatMoney(paidCents(debt), debt.currency) + ' paid'),
+  );
+  line2.appendChild(document.createTextNode(' · ' + pct + '%'));
+  right.appendChild(line2);
+  amountRow.appendChild(right);
+  card.appendChild(amountRow);
+
+  /* Progress. */
+  var progress = el('div', 'card-progress');
+  var fill = el('div', 'card-progress-fill');
+  fill.style.width = pct + '%';
+  progress.appendChild(fill);
+  card.appendChild(progress);
+
+  /* Buttons. */
+  var actions = el('div', 'card-actions');
+  var recordBtn = el('button', 'btn-record', 'Record payment');
+  recordBtn.type = 'button';
+  recordBtn.addEventListener('click', function () {
+    ui.paymentForm = { debtId: debt.id, paymentId: null };
+    render();
+    var first = document.querySelector('.payment-form input');
+    if (first) first.focus();
+  });
+  actions.appendChild(recordBtn);
+  var showBtn = el(
+    'button',
+    'btn-show',
+    (ui.paymentsOpen[debt.id] ? 'Hide payments (' : 'Show payments (') +
+      debt.payments.length +
+      ')',
+  );
+  showBtn.type = 'button';
+  showBtn.addEventListener('click', function () {
+    ui.paymentsOpen[debt.id] = !ui.paymentsOpen[debt.id];
+    render();
+  });
+  actions.appendChild(showBtn);
+  card.appendChild(actions);
+
+  /* Payment form (inside the card, below the buttons). */
+  if (ui.paymentForm && ui.paymentForm.debtId === debt.id) {
+    var existing = null;
+    if (ui.paymentForm.paymentId) {
+      existing =
+        debt.payments.filter(function (p) {
+          return p.id === ui.paymentForm.paymentId;
+        })[0] || null;
+    }
+    card.appendChild(buildPaymentForm(debt, existing));
+  }
+
+  /* Payment list (collapsed by default). */
+  if (ui.paymentsOpen[debt.id]) {
+    var list = el('div', 'payments');
+    var payments = sortedPayments(debt);
+    if (payments.length === 0) {
+      list.appendChild(el('p', 'payments-empty', 'No payments recorded yet.'));
+    } else {
+      payments.forEach(function (payment) {
+        list.appendChild(buildPaymentRow(debt, payment));
+      });
+    }
+    card.appendChild(list);
+  }
+
+  return card;
+}
+
+function buildPaymentRow(debt, payment) {
+  var row = el('div', 'payment-row');
+  var main = el('div', 'pay-main');
+  var line = el('div', 'pay-line');
+  line.appendChild(
+    el('span', 'pay-amount', formatMoney(payment.amountCents, debt.currency)),
+  );
+  line.appendChild(el('span', 'pay-date', formatDate(payment.paidDate)));
+  main.appendChild(line);
+  if (payment.note) main.appendChild(el('div', 'pay-note', payment.note));
+  row.appendChild(main);
+  row.appendChild(
+    buildMenuAnchor(
+      [
+        {
+          label: 'Edit',
+          onClick: function () {
+            confirmEditPayment(debt, payment);
+          },
+        },
+        {
+          label: 'Delete',
+          danger: true,
+          onClick: function () {
+            confirmDeletePayment(debt, payment);
+          },
+        },
+      ],
+      row,
+      'Options for this payment',
+    ),
+  );
+  return row;
+}
+
+/* ---------------- Forms (inline) ---------------- */
+
+function labeledField(labelText, inputEl) {
   var wrap = el('div', 'form-field');
-  var label = el('label', null, labelText);
-  wrap.appendChild(label);
-  wrap.appendChild(input);
-  if (hint) wrap.appendChild(el('div', 'hint', hint));
-  return wrap;
+  wrap.appendChild(el('label', null, labelText));
+  wrap.appendChild(inputEl);
+  var err = el('p', 'form-error');
+  err.hidden = true;
+  wrap.appendChild(err);
+  return { wrap: wrap, errorEl: err, input: inputEl };
 }
 
-function showFormError(box, message) {
-  box.textContent = message;
-  box.classList.add('show');
+function setFieldError(field, message) {
+  field.errorEl.textContent = message;
+  field.errorEl.hidden = false;
 }
 
-function openFormModal(title, sub, buildFields, onSave) {
-  closeModal();
-  var overlay = el('div', 'modal-overlay');
-  var modal = el('div', 'modal');
-  modal.appendChild(el('h2', null, title));
-  if (sub) modal.appendChild(el('p', 'modal-sub', sub));
-
-  var errorBox = el('div', 'form-error');
-  errorBox.setAttribute('role', 'alert');
-  modal.appendChild(errorBox);
-
-  var fields = buildFields();
-  fields.forEach(function (node) {
-    modal.appendChild(node);
-  });
-
-  var actions = el('div', 'modal-actions');
-  var cancelBtn = el('button', 'btn btn-ghost', 'Cancel');
-  cancelBtn.type = 'button';
-  cancelBtn.addEventListener('click', closeModal);
-  var saveBtn = el('button', 'btn btn-primary', 'Save');
-  saveBtn.type = 'button';
-  saveBtn.addEventListener('click', function () {
-    onSave(errorBox);
-  });
-  actions.appendChild(cancelBtn);
-  actions.appendChild(saveBtn);
-  modal.appendChild(actions);
-
-  overlay.appendChild(modal);
-  overlay.addEventListener('click', function (event) {
-    if (event.target === overlay) closeModal();
-  });
-  modalRoot.appendChild(overlay);
-
-  var firstInput = modal.querySelector('input, textarea, select');
-  if (firstInput) firstInput.focus();
+function clearFieldError(field) {
+  field.errorEl.textContent = '';
+  field.errorEl.hidden = true;
 }
 
-/* ---------------- Debt form (add / edit) ---------------- */
-
-function openDebtForm(existing) {
+function buildDebtForm(existing) {
   var isEdit = !!existing;
+  var form = el('form', 'debt-form');
+  form.setAttribute('novalidate', '');
+  form.appendChild(el('h2', null, isEdit ? 'Edit debt' : 'New debt'));
+
+  var grid = el('div', 'form-grid');
+
   var personInput = el('input');
   personInput.type = 'text';
   personInput.maxLength = 80;
-  personInput.placeholder = 'e.g. the person you owe';
+  personInput.placeholder = "Person's name";
   personInput.autocomplete = 'off';
   if (isEdit) personInput.value = existing.person;
+  var whoField = labeledField('Who do you owe?', personInput);
+  grid.appendChild(whoField.wrap);
 
   var principalInput = el('input');
   principalInput.type = 'number';
   principalInput.min = '0.01';
   principalInput.step = '0.01';
   principalInput.inputMode = 'decimal';
-  principalInput.placeholder = 'Total amount owed';
+  principalInput.placeholder = '0.00';
   if (isEdit) principalInput.value = centsToDecimalString(existing.principalCents);
+  var principalField = labeledField('Principal amount', principalInput);
 
-  var currencyInput = el('input');
-  currencyInput.type = 'text';
-  currencyInput.setAttribute('list', 'currency-list');
-  currencyInput.maxLength = 10;
-  currencyInput.autocomplete = 'off';
-  currencyInput.value = isEdit ? existing.currency : 'GBP';
+  var currencySelect = el('select');
+  CURRENCIES.forEach(function (code) {
+    var opt = el('option', null, code);
+    opt.value = code;
+    currencySelect.appendChild(opt);
+  });
+  if (isEdit && CURRENCIES.indexOf(existing.currency) === -1) {
+    var extra = el('option', null, existing.currency);
+    extra.value = existing.currency;
+    currencySelect.appendChild(extra);
+  }
+  currencySelect.value = isEdit ? existing.currency : 'GBP';
+  var currencyField = labeledField('Currency', currencySelect);
+
+  var amountRow = el('div', 'form-row-amount');
+  amountRow.appendChild(principalField.wrap);
+  amountRow.appendChild(currencyField.wrap);
+  grid.appendChild(amountRow);
 
   var startInput = el('input');
   startInput.type = 'date';
   startInput.value = isEdit ? existing.startDate : todayISO();
+  var startField = labeledField('Start date', startInput);
 
   var dueInput = el('input');
   dueInput.type = 'date';
   if (isEdit && existing.dueDate) dueInput.value = existing.dueDate;
+  var dueField = labeledField('Due date (optional)', dueInput);
 
-  var noteInput = el('textarea');
-  noteInput.rows = 2;
+  var dateRow = el('div', 'form-row-2');
+  dateRow.appendChild(startField.wrap);
+  dateRow.appendChild(dueField.wrap);
+  grid.appendChild(dateRow);
+
+  var noteInput = el('input');
+  noteInput.type = 'text';
   noteInput.maxLength = 500;
-  noteInput.placeholder = 'Optional note';
+  noteInput.placeholder = 'What was it for?';
   if (isEdit && existing.note) noteInput.value = existing.note;
+  var noteField = labeledField('Note (optional)', noteInput);
+  grid.appendChild(noteField.wrap);
 
-  openFormModal(
-    isEdit ? 'Edit debt' : 'Add a debt',
-    isEdit
-      ? 'Change the details of this debt.'
-      : 'Record money you owe to someone.',
-    function () {
-      return [
-        formField('Person', personInput),
-        formField('Principal amount', principalInput, 'The total amount owed.'),
-        formField('Currency', currencyInput, 'GBP, USD, EUR, AED, SAR, or any code.'),
-        formField('Start date', startInput),
-        formField('Due date (optional)', dueInput),
-        formField('Note (optional)', noteInput),
-      ];
-    },
-    function (errorBox) {
-      var person = personInput.value.trim();
-      if (!person) {
-        showFormError(errorBox, 'Please enter the person’s name.');
-        return;
-      }
-      var principalCents = toCents(principalInput.value);
-      if (principalCents === null) {
-        showFormError(errorBox, 'Please enter a valid principal amount above zero.');
-        return;
-      }
-      var currency = currencyInput.value.trim().toUpperCase();
-      if (!currency) {
-        showFormError(errorBox, 'Please enter a currency.');
-        return;
-      }
-      var startDate = startInput.value;
-      if (!startDate) {
-        showFormError(errorBox, 'Please choose a start date.');
-        return;
-      }
-      var dueDate = dueInput.value || null;
-      if (dueDate && dueDate < startDate) {
-        showFormError(errorBox, 'The due date cannot be before the start date.');
-        return;
-      }
+  form.appendChild(grid);
 
+  var actions = el('div', 'form-actions');
+  var cancelBtn = el('button', 'btn-secondary', 'Cancel');
+  cancelBtn.type = 'button';
+  var saveBtn = el(
+    'button',
+    'btn-primary',
+    isEdit ? 'Save changes' : 'Add debt',
+  );
+  saveBtn.type = 'submit';
+  actions.appendChild(saveBtn);
+  actions.appendChild(cancelBtn);
+  form.appendChild(actions);
+
+  cancelBtn.addEventListener('click', function () {
+    ui.debtForm = null;
+    render();
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    [whoField, principalField, startField, dueField].forEach(clearFieldError);
+    var firstBad = null;
+
+    var person = personInput.value.trim();
+    if (!person) {
+      setFieldError(whoField, 'Enter the name of the person you owe.');
+      firstBad = firstBad || personInput;
+    }
+    var principalCents = toCents(principalInput.value);
+    if (principalCents === null) {
+      setFieldError(
+        principalField,
+        'Enter the principal amount as a number above zero.',
+      );
+      firstBad = firstBad || principalInput;
+    }
+    var currency = currencySelect.value;
+    var startDate = startInput.value;
+    if (!startDate) {
+      setFieldError(startField, 'Pick the date the debt started.');
+      firstBad = firstBad || startInput;
+    }
+    var dueDate = dueInput.value || null;
+    if (dueDate && startDate && dueDate < startDate) {
+      setFieldError(dueField, 'The due date cannot be before the start date.');
+      firstBad = firstBad || dueInput;
+    }
+    if (firstBad) {
+      firstBad.focus();
+      return;
+    }
+
+    var note = noteInput.value.trim();
+    saveBtn.disabled = true;
+    cancelBtn.disabled = true;
+    saveBtn.textContent = 'Saving…';
+    setTimeout(function () {
       if (isEdit) {
         existing.person = person;
         existing.principalCents = principalCents;
         existing.currency = currency;
         existing.startDate = startDate;
         existing.dueDate = dueDate;
-        existing.note = noteInput.value.trim();
-        closeModal();
-        commit('Debt updated. Backup updated just now.');
+        existing.note = note;
+        ui.debtForm = null;
+        if (state.debts.length > 1) ui.openId = existing.id;
+        commit();
       } else {
         state.debts.push({
           id: uid(),
@@ -789,164 +1071,221 @@ function openDebtForm(existing) {
           currency: currency,
           startDate: startDate,
           dueDate: dueDate,
-          note: noteInput.value.trim(),
+          note: note,
           payments: [],
         });
-        closeModal();
-        commit('Debt added. Backup updated just now.');
+        ui.debtForm = null;
+        commit();
       }
-    },
-  );
+    }, 150);
+  });
+
+  return form;
 }
 
-/* ---------------- Payment form (add / edit) ---------------- */
-
-function openPaymentForm(debt, existing) {
+function buildPaymentForm(debt, existing) {
   var isEdit = !!existing;
+  var form = el('form', 'payment-form');
+  form.setAttribute('novalidate', '');
+  form.appendChild(
+    el('h3', null, isEdit ? 'Edit payment' : 'Record a payment to ' + debt.person),
+  );
+
+  var grid = el('div', 'form-grid');
 
   var amountInput = el('input');
   amountInput.type = 'number';
-  amountInput.min = '0.01';
+  amountInput.min = '0';
   amountInput.step = '0.01';
   amountInput.inputMode = 'decimal';
-  amountInput.placeholder = 'Amount';
+  amountInput.placeholder = '0.00';
   /* The amount field starts EMPTY when adding a payment — never pre-filled. */
   if (isEdit) amountInput.value = centsToDecimalString(existing.amountCents);
+  var amountField = labeledField('Amount (' + debt.currency + ')', amountInput);
 
   var dateInput = el('input');
   dateInput.type = 'date';
   dateInput.value = isEdit ? existing.paidDate : todayISO();
+  var dateField = labeledField('Date paid', dateInput);
+
+  var row = el('div', 'form-row-2');
+  row.appendChild(amountField.wrap);
+  row.appendChild(dateField.wrap);
+  grid.appendChild(row);
 
   var noteInput = el('input');
   noteInput.type = 'text';
   noteInput.maxLength = 200;
-  noteInput.placeholder = 'Optional note';
+  noteInput.placeholder = 'Cash, bank transfer…';
   if (isEdit && existing.note) noteInput.value = existing.note;
+  var noteField = labeledField('Note (optional)', noteInput);
+  grid.appendChild(noteField.wrap);
 
-  openFormModal(
-    isEdit ? 'Edit payment' : 'Add a payment',
-    'Payment to ' + debt.person + ' — ' + formatMoney(debt.principalCents, debt.currency) + ' owed in total.',
-    function () {
-      return [
-        formField('Amount (' + debt.currency + ')', amountInput),
-        formField('Date', dateInput),
-        formField('Note (optional)', noteInput),
-      ];
-    },
-    function (errorBox) {
-      var amountCents = toCents(amountInput.value);
-      if (amountCents === null) {
-        showFormError(errorBox, 'Please enter a valid amount above zero.');
-        return;
-      }
-      var paidDate = dateInput.value;
-      if (!paidDate) {
-        showFormError(errorBox, 'Please choose a date.');
-        return;
-      }
+  form.appendChild(grid);
+
+  var actions = el('div', 'form-actions');
+  var cancelBtn = el('button', 'btn-secondary', 'Cancel');
+  cancelBtn.type = 'button';
+  var saveBtn = el(
+    'button',
+    'btn-primary',
+    isEdit ? 'Save payment' : 'Record payment',
+  );
+  saveBtn.type = 'submit';
+  actions.appendChild(saveBtn);
+  actions.appendChild(cancelBtn);
+  form.appendChild(actions);
+
+  cancelBtn.addEventListener('click', function () {
+    ui.paymentForm = null;
+    render();
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    [amountField, dateField].forEach(clearFieldError);
+    var firstBad = null;
+
+    var amountCents = toCents(amountInput.value);
+    if (amountCents === null) {
+      setFieldError(
+        amountField,
+        'Enter the payment amount as a number above zero.',
+      );
+      firstBad = firstBad || amountInput;
+    }
+    var paidDate = dateInput.value;
+    if (!paidDate) {
+      setFieldError(dateField, 'Pick the date this payment was made.');
+      firstBad = firstBad || dateInput;
+    }
+    if (firstBad) {
+      firstBad.focus();
+      return;
+    }
+
+    var note = noteInput.value.trim();
+    saveBtn.disabled = true;
+    cancelBtn.disabled = true;
+    saveBtn.textContent = 'Saving…';
+    setTimeout(function () {
       if (isEdit) {
         existing.amountCents = amountCents;
         existing.paidDate = paidDate;
-        existing.note = noteInput.value.trim();
-        closeModal();
-        commit('Payment updated. Backup updated just now.');
+        existing.note = note;
       } else {
         debt.payments.push({
           id: uid(),
           amountCents: amountCents,
           paidDate: paidDate,
-          note: noteInput.value.trim(),
+          note: note,
         });
-        closeModal();
-        commit('Payment added. Backup updated just now.');
       }
-    },
-  );
+      ui.paymentForm = null;
+      commit();
+    }, 150);
+  });
+
+  return form;
 }
 
 /* ---------------- Warnings before edit / delete ---------------- */
 
 function confirmEditDebt(debt) {
-  openWarning({
+  openWarningDialog({
     kind: 'edit',
     title: 'Edit this debt?',
-    bodyParts: [
-      'You are about to change the debt to ',
-      { strong: debt.person },
-      ' (',
-      { strong: formatMoney(debt.principalCents, debt.currency) },
-      '). Check the new details carefully before saving.',
-    ],
-    confirmLabel: 'Continue to edit',
+    message:
+      'You are about to edit the debt to ' +
+      debt.person +
+      ' (' +
+      formatMoney(debt.principalCents, debt.currency) +
+      '). Changing the person, the principal, or the dates changes the paid and remaining balances shown for this debt — continue only if you are sure.',
+    confirmLabel: 'Yes, edit it',
     onConfirm: function () {
-      openDebtForm(debt);
+      ui.debtForm = { mode: 'edit', debtId: debt.id };
+      render();
+      var first = document.querySelector('.debt-form input');
+      if (first) first.focus();
     },
   });
 }
 
 function confirmDeleteDebt(debt) {
-  openWarning({
+  var n = debt.payments.length;
+  openWarningDialog({
     kind: 'delete',
     title: 'Delete this debt?',
-    bodyParts: [
-      'This will permanently delete the debt to ',
-      { strong: debt.person },
-      ' (',
-      { strong: formatMoney(debt.principalCents, debt.currency) },
-      ') and all of its ',
-      { strong: String(debt.payments.length) },
-      ' recorded payment(s). This cannot be undone.',
-    ],
-    confirmLabel: 'Delete',
+    message:
+      'The whole debt to ' +
+      debt.person +
+      ' (' +
+      formatMoney(debt.principalCents, debt.currency) +
+      ') and all ' +
+      n +
+      ' recorded payment' +
+      (n === 1 ? '' : 's') +
+      ' will be permanently deleted. This cannot be undone.',
+    confirmLabel: 'Yes, delete it',
     onConfirm: function () {
       state.debts = state.debts.filter(function (d) {
         return d.id !== debt.id;
       });
-      delete collapsedIds[debt.id];
-      commit('Debt deleted. Backup updated just now.');
+      if (ui.openId === debt.id) ui.openId = null;
+      delete ui.paymentsOpen[debt.id];
+      if (ui.debtForm && ui.debtForm.debtId === debt.id) ui.debtForm = null;
+      if (ui.paymentForm && ui.paymentForm.debtId === debt.id) {
+        ui.paymentForm = null;
+      }
+      commit();
     },
   });
 }
 
 function confirmEditPayment(debt, payment) {
-  openWarning({
+  openWarningDialog({
     kind: 'edit',
-    title: 'Edit this payment?',
-    bodyParts: [
-      'You are about to change a payment of ',
-      { strong: formatMoney(payment.amountCents, debt.currency) },
-      ' on ',
-      { strong: formatDate(payment.paidDate) },
-      ' to ',
-      { strong: debt.person },
-      '. Check the new details carefully before saving.',
-    ],
-    confirmLabel: 'Continue to edit',
+    title: 'Edit a recorded payment?',
+    message:
+      'This payment of ' +
+      formatMoney(payment.amountCents, debt.currency) +
+      ' was already recorded on ' +
+      formatDate(payment.paidDate) +
+      '. Editing a past payment changes the paid and remaining balances for this debt — continue only if you are sure.',
+    confirmLabel: 'Yes, edit it',
     onConfirm: function () {
-      openPaymentForm(debt, payment);
+      ui.paymentForm = { debtId: debt.id, paymentId: payment.id };
+      render();
+      var first = document.querySelector('.payment-form input');
+      if (first) first.focus();
     },
   });
 }
 
 function confirmDeletePayment(debt, payment) {
-  openWarning({
+  openWarningDialog({
     kind: 'delete',
     title: 'Delete this payment?',
-    bodyParts: [
-      'This will permanently delete the payment of ',
-      { strong: formatMoney(payment.amountCents, debt.currency) },
-      ' on ',
-      { strong: formatDate(payment.paidDate) },
-      ' to ',
-      { strong: debt.person },
-      '. This cannot be undone.',
-    ],
-    confirmLabel: 'Delete',
+    message:
+      'The payment of ' +
+      formatMoney(payment.amountCents, debt.currency) +
+      ' made on ' +
+      formatDate(payment.paidDate) +
+      ' will be permanently removed from the debt to ' +
+      debt.person +
+      ', and the amount still owed will go back up. This cannot be undone.',
+    confirmLabel: 'Yes, delete it',
     onConfirm: function () {
       debt.payments = debt.payments.filter(function (p) {
         return p.id !== payment.id;
       });
-      commit('Payment deleted. Backup updated just now.');
+      if (
+        ui.paymentForm &&
+        ui.paymentForm.paymentId === payment.id
+      ) {
+        ui.paymentForm = null;
+      }
+      commit();
     },
   });
 }
@@ -959,10 +1298,6 @@ function normaliseImport(data) {
   if (!list.every(isValidDebt)) return null;
   return list.map(normaliseDebt);
 }
-
-importBtn.addEventListener('click', function () {
-  importFile.click();
-});
 
 importFile.addEventListener('change', function () {
   var file = importFile.files && importFile.files[0];
@@ -980,69 +1315,16 @@ importFile.addEventListener('change', function () {
       var debts = normaliseImport(data);
       if (debts === null) throw new Error('bad format');
       state = { debts: debts };
-      collapsedIds = {};
-      commit('Backup imported. Your backup is up to date.');
+      ui.openId = null;
+      ui.paymentsOpen = {};
+      ui.debtForm = null;
+      ui.paymentForm = null;
+      commit();
     })
     .catch(function () {
-      setNotice('That file is not a valid Debt Tracker backup.', true);
+      showToastError('That file is not a valid Debt Tracker backup.');
     });
 });
-
-/* ---------------- Copy JSON ---------------- */
-
-copyJsonBtn.addEventListener('click', function () {
-  var json = exportJSON();
-  function done(ok) {
-    setNotice(
-      ok
-        ? 'Backup JSON copied to clipboard.'
-        : 'Copy failed — use the download link instead.',
-      !ok,
-    );
-  }
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(json).then(
-      function () {
-        done(true);
-      },
-      function () {
-        fallbackCopy(json, done);
-      },
-    );
-  } else {
-    fallbackCopy(json, done);
-  }
-});
-
-function fallbackCopy(text, done) {
-  var ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  var ok = false;
-  try {
-    ok = document.execCommand('copy');
-  } catch (err) {
-    ok = false;
-  }
-  document.body.removeChild(ta);
-  done(ok);
-}
-
-/* ---------------- Currency suggestions ---------------- */
-
-(function addCurrencyDatalist() {
-  var list = document.createElement('datalist');
-  list.id = 'currency-list';
-  COMMON_CURRENCIES.forEach(function (code) {
-    var option = document.createElement('option');
-    option.value = code;
-    list.appendChild(option);
-  });
-  document.body.appendChild(list);
-})();
 
 /* ---------------- Service worker ---------------- */
 
@@ -1064,8 +1346,4 @@ if (
 /* Starts EMPTY: loadState() returns { debts: [] } when nothing is saved.
    There is no seed data and no data file to fetch. */
 state = loadState();
-addDebtBtn.addEventListener('click', function () {
-  openDebtForm(null);
-});
 render();
-refreshExport();

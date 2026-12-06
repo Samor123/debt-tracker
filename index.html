@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0F2A44">
+  <meta name="theme-color" content="#0a1f44">
   <meta name="description" content="Track the money you owe, payment by payment. Works offline.">
   <title>Debt Tracker</title>
   <link rel="manifest" href="manifest.json">
@@ -12,49 +12,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="app-header">
-    <div class="app-header-inner">
-      <h1>Debt Tracker</h1>
-      <p class="tagline">Money you owe, tracked payment by payment.</p>
-    </div>
-  </header>
-
-  <main class="container">
-    <section id="totals" class="totals" aria-live="polite"></section>
-
-    <div class="actions-row">
-      <button id="add-debt-btn" class="btn btn-primary" type="button">+ Add a debt</button>
-    </div>
-
+  <main class="page">
+    <section id="summary" class="summary" aria-live="polite"></section>
+    <div id="add-area" class="add-area"></div>
     <section id="debts-list" class="debts-list" aria-live="polite"></section>
-
-    <section id="empty-state" class="empty-state" hidden>
-      <p>No debts yet. Add your first debt to start tracking.</p>
-    </section>
-
-    <section class="export-box" aria-label="Backup and restore">
-      <h2>Backup</h2>
-      <p class="export-note" id="export-notice">Your backup is generated automatically after every change.</p>
-      <p>
-        <a id="export-link" class="export-link" href="#" download="debt-tracker-backup.json">Download backup (.json)</a>
-      </p>
-      <p class="updated-at">Updated at <time id="export-updated-at">&mdash;</time></p>
-      <div class="export-actions">
-        <button id="import-btn" class="btn btn-ghost" type="button">Import backup&hellip;</button>
-        <input type="file" id="import-file" accept=".json,application/json" hidden>
-        <button id="copy-json-btn" class="btn btn-ghost" type="button">Copy JSON</button>
-      </div>
-      <p class="export-hint">Tip: keep the downloaded file somewhere safe (for example your Drive folder). Import it here to restore your data on any device.</p>
-    </section>
+    <p id="footer-line" class="footer-line"></p>
+    <section id="export-area" class="export-area" aria-live="polite"></section>
   </main>
-
-  <footer class="app-footer">
-    <p>Debt Tracker &mdash; your data stays on this device (localStorage). No account, no server.</p>
-  </footer>
-
-  <div id="modal-root"></div>
-  <div id="menu-root"></div>
-
+  <div id="dialog-root"></div>
+  <div id="toast-root"></div>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
   <script src="app.js" defer></script>
 </body>
 </html>
