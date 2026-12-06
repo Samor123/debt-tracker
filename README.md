@@ -26,7 +26,9 @@ You add your own debts in the app.
 - Backup: from the ⋮ menu in the top-right corner of the summary card,
   download a dated JSON backup (`debt-tracker-export-YYYY-MM-DD.json`,
   generated when you tap it so it always includes the latest change)
-  or restore a backup file. The menu shows an "Updated at" time.
+  or restore a backup file. If the app already holds debts, restoring
+  first asks you to confirm: the warning summarises the backup and is
+  clear that it will replace what is currently in the app. The menu shows an "Updated at" time.
   The download is a real file download (Blob + `<a download>`).
 - Works offline once installed (service worker caches the app shell).
 

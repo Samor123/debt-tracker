@@ -222,6 +222,28 @@ function percentPaid(debt) {
   return Math.min(100, Math.floor((paidCents(debt) / debt.principalCents) * 100));
 }
 
+/* Totals per currency for a debt list:
+   { currency: { remaining, paid, principal, open } }. */
+function totalsByCurrency(debts) {
+  var byCurrency = {};
+  debts.forEach(function (debt) {
+    var c = byCurrency[debt.currency];
+    if (!c) {
+      c = byCurrency[debt.currency] = {
+        remaining: 0,
+        paid: 0,
+        principal: 0,
+        open: 0,
+      };
+    }
+    c.remaining += remainingCents(debt);
+    c.paid += paidCents(debt);
+    c.principal += debt.principalCents;
+    if (!isSettled(debt)) c.open += 1;
+  });
+  return byCurrency;
+}
+
 /* Open debts first, then newest first. */
 function sortedDebts() {
   return state.debts.slice().sort(function (a, b) {
@@ -571,22 +593,7 @@ function renderSummary() {
     return;
   }
 
-  var byCurrency = {};
-  state.debts.forEach(function (debt) {
-    var c = byCurrency[debt.currency];
-    if (!c) {
-      c = byCurrency[debt.currency] = {
-        remaining: 0,
-        paid: 0,
-        principal: 0,
-        open: 0,
-      };
-    }
-    c.remaining += remainingCents(debt);
-    c.paid += paidCents(debt);
-    c.principal += debt.principalCents;
-    if (!isSettled(debt)) c.open += 1;
-  });
+  var byCurrency = totalsByCurrency(state.debts);
 
   Object.keys(byCurrency)
     .sort(function (a, b) {
@@ -1302,6 +1309,80 @@ function normaliseImport(data) {
   return list.map(normaliseDebt);
 }
 
+function applyRestoredDebts(debts) {
+  state = { debts: debts };
+  ui.openId = null;
+  ui.paymentsOpen = {};
+  ui.debtForm = null;
+  ui.paymentForm = null;
+  commit();
+}
+
+/* "This backup contains … Restoring it will permanently replace …" */
+function restoreBackupMessage(debts) {
+  var currentCount = state.debts.length;
+  var replaced =
+    'the ' +
+    currentCount +
+    (currentCount === 1 ? ' debt' : ' debts') +
+    ' currently in the app';
+  if (debts.length === 0) {
+    return (
+      'This backup contains no debts. Restoring it will permanently replace ' +
+      replaced +
+      '. This cannot be undone.'
+    );
+  }
+  var names = [];
+  debts.forEach(function (debt) {
+    if (names.indexOf(debt.person) === -1) names.push(debt.person);
+  });
+  var namesText = names.slice(0, 3).join(', ');
+  if (names.length > 3) {
+    namesText += ' and ' + (names.length - 3) + ' more';
+  }
+  var totals = totalsByCurrency(debts);
+  var owed = Object.keys(totals)
+    .sort(function (a, b) {
+      return totals[b].remaining - totals[a].remaining;
+    })
+    .map(function (currency) {
+      return formatMoney(totals[currency].remaining, currency) + ' still owed';
+    })
+    .join(' · ');
+  return (
+    'This backup contains ' +
+    debts.length +
+    (debts.length === 1 ? ' debt' : ' debts') +
+    ' to ' +
+    namesText +
+    ' (' +
+    owed +
+    '). Restoring it will permanently replace ' +
+    replaced +
+    '. This cannot be undone.'
+  );
+}
+
+/* Restoring replaces everything in the app, so when there is already
+   data a warning first summarises the backup and asks to confirm.
+   On an empty app nothing can be lost, so the backup just applies. */
+function confirmRestoreBackup(debts) {
+  if (state.debts.length === 0) {
+    applyRestoredDebts(debts);
+    return;
+  }
+  openWarningDialog({
+    kind: 'delete',
+    title: 'Restore this backup?',
+    message: restoreBackupMessage(debts),
+    confirmLabel: 'Yes, restore it',
+    onConfirm: function () {
+      applyRestoredDebts(debts);
+    },
+  });
+}
+
 importFile.addEventListener('change', function () {
   var file = importFile.files && importFile.files[0];
   importFile.value = '';
@@ -1317,12 +1398,7 @@ importFile.addEventListener('change', function () {
       }
       var debts = normaliseImport(data);
       if (debts === null) throw new Error('bad format');
-      state = { debts: debts };
-      ui.openId = null;
-      ui.paymentsOpen = {};
-      ui.debtForm = null;
-      ui.paymentForm = null;
-      commit();
+      confirmRestoreBackup(debts);
     })
     .catch(function () {
       showToastError('That file is not a valid Debt Tracker backup.');

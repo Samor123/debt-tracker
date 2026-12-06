@@ -4,7 +4,7 @@
  * installed. Bump CACHE_NAME whenever the shell files change so old
  * caches are dropped on the next visit.
  */
-const CACHE_NAME = 'debt-tracker-v3';
+const CACHE_NAME = 'debt-tracker-v4';
 
 const ASSETS = [
   './',
