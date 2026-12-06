@@ -31,18 +31,19 @@ var CURRENCY_SYMBOLS = {
 
 var CURRENCIES = ['GBP', 'USD', 'EUR', 'SAR', 'AED', 'EGP', 'KWD', 'QAR', 'JOD', 'TRY'];
 
-/* Light card colours. Each debt card fills with its colour in proportion
-   to the share paid (100% when settled). A colour is suggested
+/* Card colours. Each debt card is coloured entirely with its light
+   colour; its Record payment button, progress bar and Show payments
+   border use the matching deeper shade. A colour is suggested
    automatically for a new debt and can be changed in the debt form. */
 var CARD_COLORS = [
-  { value: '#d9f2e3', name: 'Light green' },
-  { value: '#e7defa', name: 'Light purple' },
-  { value: '#dbeafe', name: 'Light blue' },
-  { value: '#fdeeda', name: 'Light amber' },
-  { value: '#fde0ef', name: 'Light pink' },
-  { value: '#d8f1ed', name: 'Light teal' },
-  { value: '#fde8d8', name: 'Light orange' },
-  { value: '#e3f0d8', name: 'Light lime' },
+  { value: '#d9f2e3', deep: '#1a7f4b', name: 'Light green' },
+  { value: '#e7defa', deep: '#6d28d9', name: 'Light purple' },
+  { value: '#dbeafe', deep: '#2563eb', name: 'Light blue' },
+  { value: '#fdeeda', deep: '#b45309', name: 'Light amber' },
+  { value: '#fde0ef', deep: '#be185d', name: 'Light pink' },
+  { value: '#d8f1ed', deep: '#0f766e', name: 'Light teal' },
+  { value: '#fde8d8', deep: '#c2410c', name: 'Light orange' },
+  { value: '#e3f0d8', deep: '#4d7c0f', name: 'Light lime' },
 ];
 
 function isValidCardColor(value) {
@@ -741,20 +742,23 @@ function buildDebtCard(debt) {
   return buildOpenCard(debt, collapsible);
 }
 
-/* Fills the card from the left with its colour, in proportion to the
-   share paid — fully coloured once the debt is settled. */
-function applyCardFill(card, debt) {
-  var color = isValidCardColor(debt.color) ? debt.color : CARD_COLORS[0].value;
-  card.style.backgroundImage = 'linear-gradient(90deg, ' + color + ', ' + color + ')';
-  card.style.backgroundSize = percentPaid(debt) + '% 100%';
-  card.style.backgroundRepeat = 'no-repeat';
+/* Colours the whole card with the debt's light colour and sets the
+   matching deeper shade for the card's button, progress bar and border
+   (see --card-color / --card-deep in styles.css). */
+function applyCardColor(card, debt) {
+  var choice = CARD_COLORS[0];
+  CARD_COLORS.forEach(function (c) {
+    if (c.value === debt.color) choice = c;
+  });
+  card.style.setProperty('--card-color', choice.value);
+  card.style.setProperty('--card-deep', choice.deep);
 }
 
 function buildFoldedCard(debt) {
   var card = el('button', 'debt-card debt-card-folded');
   card.type = 'button';
   card.setAttribute('aria-expanded', 'false');
-  applyCardFill(card, debt);
+  applyCardColor(card, debt);
 
   var main = el('span', 'folded-main');
   main.appendChild(el('span', 'folded-name', debt.person));
@@ -783,7 +787,7 @@ function buildFoldedCard(debt) {
 function buildOpenCard(debt, collapsible) {
   var card = el('article', 'debt-card');
   var pct = percentPaid(debt);
-  applyCardFill(card, debt);
+  applyCardColor(card, debt);
 
   /* Header: name + borrowed line on the left, badge + ⋮ on the right. */
   var header = el('div', 'card-header');

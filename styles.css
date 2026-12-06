@@ -152,13 +152,12 @@ button {
 /* ---------- Debt card (open) ---------- */
 
 .debt-card {
-  background: var(--surface);
+  /* Set per card by applyCardColor; white when unset. */
+  background-color: var(--card-color, var(--surface));
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px;
   box-shadow: 0 2px 12px rgba(15, 27, 45, 0.06);
-  /* The colour fill is sized inline per card (see applyCardFill). */
-  transition: background-size 0.3s ease;
 }
 
 .card-header {
@@ -307,7 +306,7 @@ button {
 .card-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--card-deep, var(--accent));
   transition: width 0.3s ease;
 }
 
@@ -320,7 +319,7 @@ button {
 }
 
 .btn-record {
-  background: var(--accent);
+  background: var(--card-deep, var(--accent));
   color: #fff;
   font-weight: 500;
   font-size: 16px;
@@ -332,7 +331,7 @@ button {
 }
 
 .btn-record:hover {
-  background: #1249a8;
+  filter: brightness(0.92);
 }
 
 .btn-show {
@@ -342,6 +341,7 @@ button {
   font-size: 16px;
   line-height: 24px;
   border: 1px solid var(--border);
+  border-color: var(--card-deep, var(--border));
   border-radius: var(--radius);
   padding: 8px 16px;
   cursor: pointer;
@@ -363,8 +363,7 @@ button {
 }
 
 .debt-card-folded:hover {
-  /* background-color only, so the inline colour fill stays visible. */
-  background-color: #fbfcfe;
+  filter: brightness(0.97);
 }
 
 .folded-main {
