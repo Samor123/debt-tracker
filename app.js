@@ -5,9 +5,10 @@
  *
  * All data lives in localStorage on this device (key: debt-tracker-v1).
  * The app starts EMPTY: there is no seed data and no data file. The user
- * adds their own debts. A JSON backup is generated automatically after
- * every change and offered as a real file download (Blob + <a download>).
- * The backup filename is dated (debt-tracker-export-YYYY-MM-DD.json).
+ * adds their own debts. A JSON backup is downloaded from the ⋮ menu at
+ * the top-right of the summary card (real file download: Blob + <a
+ * download>), and a backup is restored from the same menu. The backup
+ * filename is dated (debt-tracker-export-YYYY-MM-DD.json).
  */
 
 'use strict';
@@ -271,15 +272,12 @@ var summaryEl = document.getElementById('summary');
 var addAreaEl = document.getElementById('add-area');
 var debtsListEl = document.getElementById('debts-list');
 var footerLineEl = document.getElementById('footer-line');
-var exportAreaEl = document.getElementById('export-area');
 var dialogRoot = document.getElementById('dialog-root');
 var toastRoot = document.getElementById('toast-root');
 var importFile = document.getElementById('import-file');
 
-/* Rebuilt by renderExport on every render. */
-var exportLinkEl = null;
-var exportUpdatedEl = null;
-var currentExportUrl = null;
+/* Time the current backup was last regenerated, shown in the ⋮ menu. */
+var backupUpdatedAt = new Date();
 
 /* ---------------- Export / backup ---------------- */
 
@@ -300,39 +298,30 @@ function exportFilename() {
   return 'debt-tracker-export-' + todayISO() + '.json';
 }
 
-function setExportUpdatedLine(updating) {
-  if (!exportUpdatedEl) return;
-  exportUpdatedEl.replaceChildren();
-  if (updating) {
-    exportUpdatedEl.appendChild(el('span', 'spinner'));
-    exportUpdatedEl.appendChild(
-      el('span', null, 'Updating this file with your latest change…'),
-    );
-  } else {
-    exportUpdatedEl.appendChild(el('span', 'check', '✓'));
-    exportUpdatedEl.appendChild(
-      el(
-        'span',
-        null,
-        'Updated at ' +
-          formatTimeHHMM(new Date()) +
-          ' — this file includes your latest change.',
-      ),
-    );
-  }
+/* Downloads the current state as a dated JSON backup file. The file is
+   generated at the moment of the download, so it always includes the
+   latest change. */
+function downloadBackup() {
+  var blob = new Blob([exportJSON()], { type: 'application/json' });
+  var url = URL.createObjectURL(blob);
+  var link = el('a');
+  link.href = url;
+  link.setAttribute('download', exportFilename());
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
-/* Regenerates the backup file and points the download link at it. */
-function refreshExport() {
-  if (!exportLinkEl || !exportUpdatedEl) return;
-  var json = exportJSON();
-  var blob = new Blob([json], { type: 'application/json' });
-  if (currentExportUrl) URL.revokeObjectURL(currentExportUrl);
-  currentExportUrl = URL.createObjectURL(blob);
-  exportLinkEl.href = currentExportUrl;
-  exportLinkEl.setAttribute('download', exportFilename());
-  exportLinkEl.textContent = 'Download ' + exportFilename();
-  setExportUpdatedLine(false);
+/* "✓ Updated at HH:MM — this file includes your latest change." */
+function backupUpdatedText() {
+  return (
+    '✓ Updated at ' +
+    formatTimeHHMM(backupUpdatedAt) +
+    ' — this file includes your latest change.'
+  );
 }
 
 /* ---------------- Transient pill notice ---------------- */
@@ -374,15 +363,14 @@ function showToastError(message) {
   toastTimer = setTimeout(hideToast, 5000);
 }
 
-/* Runs after any data change: save, re-render, rebuild the backup with
-   the updating -> updated notice. */
+/* Runs after any data change: save, re-render, and refresh the backup
+   time shown in the summary ⋮ menu, with the updating -> updated notice. */
 function commit() {
   saveState();
   render();
-  setExportUpdatedLine(true);
   showToastUpdating();
   setTimeout(function () {
-    refreshExport();
+    backupUpdatedAt = new Date();
     showToastUpdated();
   }, 500);
 }
@@ -403,11 +391,12 @@ function closeMenu() {
   if (s.backdropEl && s.backdropEl.parentNode) {
     s.backdropEl.parentNode.removeChild(s.backdropEl);
   }
+  if (s.buttonEl) s.buttonEl.setAttribute('aria-expanded', 'false');
   if (s.highlightEl) s.highlightEl.classList.remove('menu-open');
   document.removeEventListener('keydown', onMenuKey, true);
 }
 
-function openMenu(anchorEl, items, highlightEl) {
+function openMenu(anchorEl, items, highlightEl, options) {
   closeMenu();
   var menu = el('div', 'menu');
   menu.setAttribute('role', 'menu');
@@ -421,36 +410,82 @@ function openMenu(anchorEl, items, highlightEl) {
     });
     menu.appendChild(btn);
   });
+  if (options && options.footer) {
+    var footerText =
+      typeof options.footer === 'function' ? options.footer() : options.footer;
+    if (footerText) menu.appendChild(el('div', 'menu-footer', footerText));
+  }
   var backdrop = el('div', 'menu-backdrop');
   backdrop.addEventListener('click', closeMenu);
   document.body.appendChild(backdrop);
   anchorEl.appendChild(menu);
+  var buttonEl = anchorEl.querySelector('.menu-btn');
+  if (buttonEl) buttonEl.setAttribute('aria-expanded', 'true');
   if (highlightEl) highlightEl.classList.add('menu-open');
   document.addEventListener('keydown', onMenuKey, true);
   openMenuState = {
     anchor: anchorEl,
     menuEl: menu,
     backdropEl: backdrop,
+    buttonEl: buttonEl || null,
     highlightEl: highlightEl || null,
   };
 }
 
-function buildMenuAnchor(items, highlightEl, ariaLabel) {
-  var anchor = el('div', 'menu-anchor');
-  var btn = el('button', 'menu-btn', '⋮');
+function buildMenuAnchor(items, highlightEl, ariaLabel, options) {
+  var anchor = el(
+    'div',
+    'menu-anchor' + (options && options.anchorClass ? ' ' + options.anchorClass : ''),
+  );
+  var btn = el(
+    'button',
+    'menu-btn' + (options && options.buttonClass ? ' ' + options.buttonClass : ''),
+    '⋮',
+  );
   btn.type = 'button';
   btn.setAttribute('aria-label', ariaLabel);
   btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-expanded', 'false');
   btn.addEventListener('click', function (event) {
     event.stopPropagation();
     if (openMenuState && openMenuState.anchor === anchor) {
       closeMenu();
       return;
     }
-    openMenu(anchor, items, highlightEl);
+    openMenu(anchor, items, highlightEl, options);
   });
   anchor.appendChild(btn);
   return anchor;
+}
+
+/* The ⋮ menu in the top-right corner of the summary card: download the
+   backup first, restore one second. */
+function buildSummaryMenuAnchor() {
+  return buildMenuAnchor(
+    [
+      {
+        label: 'Download backup',
+        onClick: function () {
+          downloadBackup();
+        },
+      },
+      {
+        label: 'Restore backup…',
+        onClick: function () {
+          importFile.click();
+        },
+      },
+    ],
+    null,
+    'Backup options',
+    {
+      anchorClass: 'summary-menu-anchor',
+      buttonClass: 'menu-btn-on-dark',
+      footer: function () {
+        return backupUpdatedText();
+      },
+    },
+  );
 }
 
 /* ---------------- Warning dialog ---------------- */
@@ -523,11 +558,11 @@ function render() {
   renderAddArea();
   renderDebts();
   renderFooter();
-  renderExport();
 }
 
 function renderSummary() {
   summaryEl.replaceChildren();
+  summaryEl.appendChild(buildSummaryMenuAnchor());
   if (state.debts.length === 0) {
     var empty = el('div', 'summary-block');
     empty.appendChild(el('div', 'summary-label', 'Total still owed'));
@@ -618,7 +653,7 @@ function renderDebts() {
         'Add the first one above: who you owe, the principal amount, and then log each payment as you make it.',
       ),
     );
-    var impEmpty = el('button', 'import-link', 'Import backup…');
+    var impEmpty = el('button', 'import-link', 'Restore backup…');
     impEmpty.type = 'button';
     impEmpty.addEventListener('click', function () {
       importFile.click();
@@ -647,38 +682,6 @@ function renderFooter() {
   var settled = state.debts.length - open;
   var openWord = open === 1 ? '1 debt still open' : open + ' debts still open';
   footerLineEl.textContent = openWord + ' · ' + settled + ' settled';
-}
-
-function renderExport() {
-  exportAreaEl.replaceChildren();
-  exportLinkEl = null;
-  exportUpdatedEl = null;
-  if (state.debts.length === 0) {
-    exportAreaEl.hidden = true;
-    return;
-  }
-  exportAreaEl.hidden = false;
-
-  var links = el('div', 'export-links');
-  var dl = el('a', 'export-link', 'Download ' + exportFilename());
-  dl.href = '#';
-  dl.setAttribute('download', exportFilename());
-  links.appendChild(dl);
-
-  var imp = el('button', 'import-link', 'Import backup…');
-  imp.type = 'button';
-  imp.addEventListener('click', function () {
-    importFile.click();
-  });
-  links.appendChild(imp);
-  exportAreaEl.appendChild(links);
-
-  var updated = el('p', 'export-updated');
-  exportAreaEl.appendChild(updated);
-
-  exportLinkEl = dl;
-  exportUpdatedEl = updated;
-  refreshExport();
 }
 
 /* ---------------- Debt cards ---------------- */

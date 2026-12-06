@@ -61,9 +61,11 @@ button {
 /* ---------- Summary panel ---------- */
 
 .summary {
+  position: relative;
   background: linear-gradient(135deg, #0a1f44 0%, #175cd3 100%);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  /* Extra top padding leaves room for the ⋮ button in the top-right corner. */
+  padding: 52px 20px 20px;
   color: #fff;
   box-shadow: 0 12px 32px -12px rgba(10, 31, 68, 0.55);
 }
@@ -556,6 +558,35 @@ button {
   color: var(--danger);
 }
 
+/* Summary-card menu footer (the backup "Updated at" line). */
+.menu-footer {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dim);
+}
+
+.menu-anchor.summary-menu-anchor {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* The summary menu is wide enough for its labels on one line. */
+.summary .menu {
+  min-width: 220px;
+}
+
+.menu-btn.menu-btn-on-dark {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.menu-btn.menu-btn-on-dark:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
 /* ---------- Forms (inline) ---------- */
 
 .debt-form {
@@ -802,28 +833,7 @@ button {
   color: var(--dim);
 }
 
-/* ---------- Export area ---------- */
-
-.export-area {
-  margin-top: 24px;
-  text-align: center;
-}
-
-.export-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: baseline;
-  gap: 4px 16px;
-}
-
-.export-link {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
-  color: var(--accent);
-  text-decoration: underline;
-}
+/* ---------- Restore link (empty state) ---------- */
 
 .import-link {
   font-size: 14px;
@@ -835,22 +845,6 @@ button {
   border: 0;
   cursor: pointer;
   padding: 0;
-}
-
-.export-updated {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--dim);
-}
-
-.export-updated .check {
-  color: var(--paid);
-  font-weight: 700;
 }
 
 /* ---------- Empty state ---------- */

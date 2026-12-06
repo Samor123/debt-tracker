@@ -23,17 +23,17 @@ You add your own debts in the app.
   appears before **every** edit and delete.
 - Cards collapse when there is more than one debt (tap the header);
   a single debt stays expanded.
-- Backup: a JSON export is generated automatically after **every**
-  add/edit/delete, with a download link and an "Updated at" time.
-  There is no export button by design. The download is a real file
-  download (Blob + `<a download>`). You can also import a backup file
-  or copy the JSON to the clipboard.
+- Backup: from the ⋮ menu in the top-right corner of the summary card,
+  download a dated JSON backup (`debt-tracker-export-YYYY-MM-DD.json`,
+  generated when you tap it so it always includes the latest change)
+  or restore a backup file. The menu shows an "Updated at" time.
+  The download is a real file download (Blob + `<a download>`).
 - Works offline once installed (service worker caches the app shell).
 
 ## File layout
 
 ```
-index.html      App shell (header, totals, debt list, backup box).
+index.html      App shell (totals, debt list).
 styles.css      Navy theme.
 app.js          All logic: state, rendering, forms, menus, export/import.
 manifest.json   PWA manifest (name, icons, theme colour, display).
