@@ -124,10 +124,10 @@ var state = { debts: [] };
 /* UI-only state. Never saved. */
 var ui = {
   /* Accordion: id of the open card when there is more than one debt.
-     Null means all cards start folded. A single debt starts open and can
-     be folded manually. */
+     Null means all cards start folded. A single debt starts folded and can
+     be opened or folded manually. */
   openId: null,
-  singleFolded: false,
+  singleFolded: true,
   /* debtId -> true when that debt's payment list is shown. */
   paymentsOpen: {},
   /* null | { mode: 'add' } | { mode: 'edit', debtId } */
@@ -1228,6 +1228,7 @@ function buildDebtForm(existing) {
           color: selectedColor,
           payments: [],
         });
+        ui.singleFolded = true;
         ui.debtForm = null;
         commit();
       }
@@ -1385,6 +1386,7 @@ function confirmDeleteDebt(debt) {
       state.debts = state.debts.filter(function (d) {
         return d.id !== debt.id;
       });
+      ui.singleFolded = state.debts.length === 1;
       if (ui.openId === debt.id) ui.openId = null;
       delete ui.paymentsOpen[debt.id];
       if (ui.debtForm && ui.debtForm.debtId === debt.id) ui.debtForm = null;
@@ -1456,7 +1458,7 @@ function normaliseImport(data) {
 function applyRestoredDebts(debts) {
   state = { debts: debts };
   ui.openId = null;
-  ui.singleFolded = false;
+  ui.singleFolded = debts.length === 1;
   ui.paymentsOpen = {};
   ui.debtForm = null;
   ui.paymentForm = null;
