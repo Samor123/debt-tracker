@@ -1,19 +1,40 @@
 /* Debt Tracker — client-side app.
  *
- * Plain HTML/CSS/JS. No framework, no build step, no external
- * dependencies, no network calls at runtime.
+ * Plain HTML/CSS/JS. No framework, no build step. All data lives in
+ * localStorage on this device (key: debt-tracker-v1); the app works
+ * fully offline and starts EMPTY (no seed data, no data file).
  *
- * All data lives in localStorage on this device (key: debt-tracker-v1).
- * The app starts EMPTY: there is no seed data and no data file. The user
- * adds their own debts. A JSON backup is downloaded from the ⋮ menu at
- * the top-right of the summary card (real file download: Blob + <a
- * download>), and a backup is restored from the same menu. The backup
- * filename is dated (debt-tracker-export-YYYY-MM-DD.json).
+ * A JSON backup is downloaded from the ⋮ menu at the top-right of the
+ * summary card (real file download: Blob + <a download>), and a backup
+ * is restored from the same menu. The backup filename is dated
+ * (debt-tracker-export-YYYY-MM-DD.json).
+ *
+ * Google Drive backup is optional and only active after the user signs
+ * in from the same ⋮ menu. It uses Google Identity Services (the only
+ * external script) with the drive.file scope, so the app can only see
+ * the files it creates itself.
  */
 
 'use strict';
 
 var STORAGE_KEY = 'debt-tracker-v1';
+
+/* Google Drive backup configuration. Replace this value with the OAuth
+ * 2.0 web client ID; leave it empty to disable Drive backup (the Backup
+ * section then shows "Backup not set up yet"). */
+var GOOGLE_OAUTH_CLIENT_ID =
+  '886743002951-n2a7k5h020hngrj4r4odppkigo81mbjo.apps.googleusercontent.com';
+var GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+var GOOGLE_DRIVE_FOLDER_NAME = 'Debt Tracker';
+var GOOGLE_DRIVE_FOLDER_KEY = 'debt-tracker-drive-folder-id';
+var GOOGLE_DRIVE_CONNECTED_KEY = 'debt-tracker-drive-connected';
+var GOOGLE_DRIVE_EMAIL_KEY = 'debt-tracker-drive-email';
+var GOOGLE_DRIVE_TOKEN_KEY = 'debt-tracker-drive-token';
+var GOOGLE_DRIVE_TOKEN_EXPIRY_KEY = 'debt-tracker-drive-token-expiry';
+var GOOGLE_DRIVE_LAST_BACKUP_KEY = 'debt-tracker-drive-last-backup';
+var GOOGLE_DRIVE_BACKUP_PREFIX = 'debt-tracker-backup-';
+var GOOGLE_DRIVE_BACKUP_LIMIT = 10;
+var GOOGLE_DRIVE_DEBOUNCE_MS = 2000;
 
 /* Currency symbols. Anything else is shown as "CODE 123". */
 var CURRENCY_SYMBOLS = {
@@ -136,6 +157,26 @@ var ui = {
   paymentForm: null,
 };
 
+/* Google Drive backup state. The access token, its expiry, the folder
+   ID, the signed-in email and the last backup time persist in
+   localStorage so backups resume on the next visit while the token is
+   valid. Nothing here is required for the app to work. */
+var drive = {
+  token: null,
+  tokenExpiresAt: 0,
+  connected: false,
+  email: '',
+  folderId: '',
+  lastBackupAt: '',
+  error: '',
+  busy: false,
+  uploading: false,
+  pendingUpload: false,
+  saveTimer: null,
+  sectionEl: null,
+  gisPromise: null,
+};
+
 /* ---------------- Small helpers ---------------- */
 
 function uid() {
@@ -195,6 +236,23 @@ function formatTimeHHMM(date) {
     minute: '2-digit',
     hour12: false,
   });
+}
+
+/* ISO timestamp -> "DD/MM/YYYY HH:MM" (client time). */
+function formatDateTimeDMY(iso) {
+  var d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  var day = String(d.getDate()).padStart(2, '0');
+  var month = String(d.getMonth() + 1).padStart(2, '0');
+  return (
+    day +
+    '/' +
+    month +
+    '/' +
+    d.getFullYear() +
+    ' ' +
+    formatTimeHHMM(d)
+  );
 }
 
 function el(tag, className, text) {
@@ -289,6 +347,24 @@ function saveState() {
   } catch (err) {
     /* Storage full or unavailable (e.g. private mode): the app still works
        for this session, and the export is the way to keep a copy. */
+  }
+}
+
+/* Small localStorage helpers for the optional Drive settings. */
+function readStored(key) {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch (err) {
+    return '';
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch (err) {
+    /* Storage unavailable: the setting lasts for this session only. */
   }
 }
 
@@ -438,6 +514,536 @@ function backupUpdatedText() {
   );
 }
 
+/* ---------------- Google Drive backup ---------------- */
+
+function driveConfigured() {
+  var id = GOOGLE_OAUTH_CLIENT_ID;
+  return (
+    !!id &&
+    id.indexOf('YOUR_') === -1 &&
+    id.indexOf('PASTE') === -1 &&
+    id.indexOf('CLIENT_ID') === -1
+  );
+}
+
+function driveSignedIn() {
+  return !!drive.token && Date.now() < drive.tokenExpiresAt - 60000;
+}
+
+function clearDriveToken() {
+  drive.token = null;
+  drive.tokenExpiresAt = 0;
+  writeStored(GOOGLE_DRIVE_TOKEN_KEY, '');
+  writeStored(GOOGLE_DRIVE_TOKEN_EXPIRY_KEY, '');
+}
+
+function driveError(code) {
+  var err = new Error(code);
+  err.code = code;
+  return err;
+}
+
+/* Loads the Google Identity Services library once. The script tag in
+   index.html normally has it ready already; this also recovers if the
+   first load failed (for example, the app was opened offline). */
+function loadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) {
+    return Promise.resolve();
+  }
+  if (navigator.onLine === false) {
+    return Promise.reject(driveError('gis'));
+  }
+  if (!drive.gisPromise) {
+    var script = document.getElementById('google-gis');
+    if (script && script.dataset.failed === '1') {
+      script.parentNode.removeChild(script);
+      script = null;
+    }
+    if (!script) {
+      script = document.createElement('script');
+      script.id = 'google-gis';
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      document.head.appendChild(script);
+    }
+    drive.gisPromise = new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        finish(false);
+      }, 15000);
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ok) {
+          resolve();
+        } else {
+          script.dataset.failed = '1';
+          reject(driveError('gis'));
+        }
+      }
+      script.addEventListener('load', function () {
+        finish(!!(window.google && google.accounts && google.accounts.oauth2));
+      });
+      script.addEventListener('error', function () {
+        finish(false);
+      });
+    });
+    drive.gisPromise.catch(function () {
+      drive.gisPromise = null;
+    });
+  }
+  return drive.gisPromise;
+}
+
+/* Requests an access token from Google Identity Services. Google shows
+   its account/consent UI only when the user taps Sign in. */
+function requestDriveToken() {
+  return loadGis().then(function () {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function finish(ok, value) {
+        if (settled) return;
+        settled = true;
+        if (ok) resolve(value);
+        else reject(driveError('auth'));
+      }
+      var client = google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        scope: GOOGLE_DRIVE_SCOPE,
+        callback: function (response) {
+          if (!response || response.error || !response.access_token) {
+            finish(false);
+            return;
+          }
+          finish(true, response);
+        },
+        error_callback: function () {
+          finish(false);
+        },
+      });
+      try {
+        client.requestAccessToken();
+      } catch (err) {
+        finish(false);
+      }
+    });
+  });
+}
+
+function grantDriveToken(response) {
+  drive.token = response.access_token;
+  var lifetime = Number(response.expires_in);
+  if (!Number.isFinite(lifetime) || lifetime <= 0) lifetime = 3600;
+  drive.tokenExpiresAt = Date.now() + lifetime * 1000;
+  writeStored(GOOGLE_DRIVE_TOKEN_KEY, drive.token);
+  writeStored(
+    GOOGLE_DRIVE_TOKEN_EXPIRY_KEY,
+    String(drive.tokenExpiresAt),
+  );
+}
+
+/* A valid token, or a clear sign-in prompt in the Backup section.
+   Google Identity Services cannot renew a token in the background
+   without a user gesture, so an expired token pauses Drive backup
+   rather than opening a popup the user did not ask for. */
+function ensureDriveToken() {
+  if (driveSignedIn()) return Promise.resolve();
+  return Promise.reject(driveError('auth'));
+}
+
+function driveApi(url, options) {
+  var opts = options || {};
+  opts.headers = opts.headers || {};
+  opts.headers.Authorization = 'Bearer ' + drive.token;
+  return fetch(url, opts).then(function (response) {
+    if (response.status === 401) {
+      clearDriveToken();
+      throw driveError('auth');
+    }
+    if (!response.ok) {
+      throw driveError(response.status === 404 ? 'missing' : 'drive');
+    }
+    if (response.status === 204) return null;
+    return response.json();
+  });
+}
+
+/* Signed-in account email, shown in the Backup section. If this call
+   fails the backup still works; the section simply omits the address. */
+function fetchDriveEmail() {
+  return driveApi(
+    'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+  )
+    .then(function (data) {
+      var email = data && data.user && data.user.emailAddress;
+      if (email) {
+        drive.email = email;
+        writeStored(GOOGLE_DRIVE_EMAIL_KEY, email);
+      }
+    })
+    .catch(function (err) {
+      if (err && err.code === 'auth') throw err;
+    });
+}
+
+/* Finds the app's "Debt Tracker" folder, or creates it. Only folders
+   that are not in the trash are considered. */
+function findDriveFolder() {
+  var query =
+    "name = '" +
+    GOOGLE_DRIVE_FOLDER_NAME +
+    "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  var url =
+    'https://www.googleapis.com/drive/v3/files?q=' +
+    encodeURIComponent(query) +
+    '&orderBy=createdTime&fields=files(id,name,createdTime)';
+  return driveApi(url).then(function (data) {
+    var files = (data && data.files) || [];
+    return files.length > 0 ? files[0] : null;
+  });
+}
+
+function createDriveFolder() {
+  return driveApi('https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: GOOGLE_DRIVE_FOLDER_NAME,
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
+  }).then(function (folder) {
+    drive.folderId = folder.id;
+    writeStored(GOOGLE_DRIVE_FOLDER_KEY, drive.folderId);
+  });
+}
+
+function resolveDriveFolder() {
+  return findDriveFolder().then(function (folder) {
+    if (folder) {
+      drive.folderId = folder.id;
+      writeStored(GOOGLE_DRIVE_FOLDER_KEY, drive.folderId);
+      return null;
+    }
+    return createDriveFolder();
+  });
+}
+
+function ensureDriveFolder() {
+  if (!drive.folderId) return resolveDriveFolder();
+  var url =
+    'https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(drive.folderId) +
+    '?fields=id,trashed';
+  return driveApi(url)
+    .then(function (folder) {
+      if (folder && !folder.trashed) return null;
+      drive.folderId = '';
+      writeStored(GOOGLE_DRIVE_FOLDER_KEY, '');
+      return resolveDriveFolder();
+    })
+    .catch(function (err) {
+      if (err && err.code === 'auth') throw err;
+      if (err && err.code === 'missing') {
+        /* The stored folder is gone: find or create it again. */
+        drive.folderId = '';
+        writeStored(GOOGLE_DRIVE_FOLDER_KEY, '');
+        return resolveDriveFolder();
+      }
+      /* Network or server problem: keep the stored folder ID and let
+         the next data change retry. */
+      throw err;
+    });
+}
+
+/* "debt-tracker-backup-YYYY-MM-DD-HHMM.json" (client time). */
+function driveBackupFilename(date) {
+  var month = String(date.getMonth() + 1).padStart(2, '0');
+  var day = String(date.getDate()).padStart(2, '0');
+  var hours = String(date.getHours()).padStart(2, '0');
+  var minutes = String(date.getMinutes()).padStart(2, '0');
+  return (
+    GOOGLE_DRIVE_BACKUP_PREFIX +
+    date.getFullYear() +
+    '-' +
+    month +
+    '-' +
+    day +
+    '-' +
+    hours +
+    minutes +
+    '.json'
+  );
+}
+
+/* Deletes all but the ten newest files the app itself created. The
+   backup already succeeded, so cleanup failures are ignored. */
+function cleanDriveBackups() {
+  if (!drive.folderId) return Promise.resolve();
+  var query = "'" + drive.folderId + "' in parents and trashed = false";
+  var url =
+    'https://www.googleapis.com/drive/v3/files?q=' +
+    encodeURIComponent(query) +
+    '&orderBy=createdTime desc&pageSize=100&fields=files(id,name,createdTime)';
+  return driveApi(url)
+    .then(function (data) {
+      var files = (data && data.files) || [];
+      var backups = files.filter(function (file) {
+        return (
+          file &&
+          typeof file.name === 'string' &&
+          file.name.indexOf(GOOGLE_DRIVE_BACKUP_PREFIX) === 0
+        );
+      });
+      backups.sort(function (a, b) {
+        return String(b.createdTime).localeCompare(String(a.createdTime));
+      });
+      var stale = backups.slice(GOOGLE_DRIVE_BACKUP_LIMIT);
+      return Promise.all(
+        stale.map(function (file) {
+          return driveApi(
+            'https://www.googleapis.com/drive/v3/files/' +
+              encodeURIComponent(file.id),
+            { method: 'DELETE' },
+          ).catch(function () {
+            /* Best effort. */
+          });
+        }),
+      );
+    })
+    .catch(function () {
+      /* Best effort. */
+    });
+}
+
+/* Uploads one dated backup file. Never overwrites: each upload is a new
+   file, and only the ten newest app-created backups are kept. Called
+   after every data change, 2 seconds after the last one. */
+function uploadDriveBackup() {
+  if (!driveConfigured() || !drive.connected) return Promise.resolve();
+  if (drive.uploading) {
+    drive.pendingUpload = true;
+    return Promise.resolve();
+  }
+  drive.uploading = true;
+  drive.error = '';
+  refreshDriveSection();
+  var boundary =
+    'debt-tracker-' +
+    Date.now().toString(36) +
+    Math.random().toString(36).slice(2);
+  return ensureDriveToken()
+    .then(function () {
+      return ensureDriveFolder();
+    })
+    .then(function () {
+      var metadata = {
+        name: driveBackupFilename(new Date()),
+        parents: [drive.folderId],
+        mimeType: 'application/json',
+      };
+      var body =
+        '--' +
+        boundary +
+        '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+        JSON.stringify(metadata) +
+        '\r\n--' +
+        boundary +
+        '\r\nContent-Type: application/json\r\n\r\n' +
+        exportJSON() +
+        '\r\n--' +
+        boundary +
+        '--';
+      return driveApi(
+        'https://www.googleapis.com/upload/drive/v3/files' +
+          '?uploadType=multipart&fields=id,createdTime',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'multipart/related; boundary=' + boundary,
+          },
+          body: body,
+        },
+      );
+    })
+    .then(function () {
+      drive.lastBackupAt = new Date().toISOString();
+      writeStored(GOOGLE_DRIVE_LAST_BACKUP_KEY, drive.lastBackupAt);
+      if (!drive.connected) return null;
+      drive.error = '';
+      refreshDriveSection();
+      return cleanDriveBackups();
+    })
+    .catch(function (err) {
+      if (!drive.connected) return;
+      drive.error =
+        err && err.code === 'auth'
+          ? 'Backup paused. Sign in again to resume.'
+          : 'Backup failed. It will retry on your next change.';
+      refreshDriveSection();
+    })
+    .then(function () {
+      drive.uploading = false;
+      if (drive.pendingUpload) {
+        drive.pendingUpload = false;
+        if (drive.saveTimer) {
+          clearTimeout(drive.saveTimer);
+          drive.saveTimer = null;
+        }
+        return uploadDriveBackup();
+      }
+      return null;
+    });
+}
+
+function scheduleDriveBackup() {
+  if (!driveConfigured() || !drive.connected) return;
+  if (drive.saveTimer) clearTimeout(drive.saveTimer);
+  drive.saveTimer = setTimeout(function () {
+    drive.saveTimer = null;
+    uploadDriveBackup();
+  }, GOOGLE_DRIVE_DEBOUNCE_MS);
+}
+
+function signInToDrive() {
+  if (!driveConfigured() || drive.busy) return;
+  drive.busy = true;
+  drive.error = '';
+  refreshDriveSection();
+  requestDriveToken()
+    .then(function (response) {
+      grantDriveToken(response);
+      drive.connected = true;
+      writeStored(GOOGLE_DRIVE_CONNECTED_KEY, '1');
+      return fetchDriveEmail();
+    })
+    .then(function () {
+      return ensureDriveFolder();
+    })
+    .then(function () {
+      drive.busy = false;
+      drive.error = '';
+      refreshDriveSection();
+      if (state.debts.length > 0) return uploadDriveBackup();
+      return null;
+    })
+    .catch(function () {
+      drive.busy = false;
+      drive.error = driveSignedIn()
+        ? 'Could not reach Google Drive. Please try again.'
+        : 'Could not sign in. Please try again.';
+      refreshDriveSection();
+    });
+}
+
+function signOutFromDrive() {
+  if (drive.saveTimer) {
+    clearTimeout(drive.saveTimer);
+    drive.saveTimer = null;
+  }
+  drive.pendingUpload = false;
+  var token = drive.token;
+  clearDriveToken();
+  drive.connected = false;
+  drive.email = '';
+  drive.error = '';
+  writeStored(GOOGLE_DRIVE_CONNECTED_KEY, '');
+  writeStored(GOOGLE_DRIVE_EMAIL_KEY, '');
+  refreshDriveSection();
+  if (
+    token &&
+    window.google &&
+    google.accounts &&
+    google.accounts.oauth2 &&
+    google.accounts.oauth2.revoke
+  ) {
+    google.accounts.oauth2.revoke(token, function () {
+      /* Best effort. */
+    });
+  }
+}
+
+function fillDriveBackupSection(section) {
+  section.replaceChildren();
+  section.appendChild(el('div', 'menu-backup-title', 'Backup'));
+  if (!driveConfigured()) {
+    section.appendChild(el('p', 'menu-backup-line', 'Backup not set up yet'));
+    return;
+  }
+
+  var stateText;
+  if (drive.busy) stateText = 'Signing in…';
+  else if (driveSignedIn()) {
+    stateText = drive.email ? 'Signed in as ' + drive.email : 'Signed in';
+  } else stateText = 'Not signed in';
+  section.appendChild(el('p', 'menu-backup-state', stateText));
+
+  var actions = el('div', 'menu-backup-actions');
+  if (driveSignedIn()) {
+    var outBtn = el('button', 'menu-backup-btn is-secondary', 'Sign out');
+    outBtn.type = 'button';
+    outBtn.addEventListener('click', signOutFromDrive);
+    actions.appendChild(outBtn);
+  } else {
+    var inBtn = el('button', 'menu-backup-btn', 'Sign in with Google');
+    inBtn.type = 'button';
+    inBtn.disabled = drive.busy;
+    inBtn.addEventListener('click', signInToDrive);
+    actions.appendChild(inBtn);
+  }
+  section.appendChild(actions);
+
+  var lastBackup = drive.lastBackupAt
+    ? formatDateTimeDMY(drive.lastBackupAt)
+    : '';
+  section.appendChild(
+    el('p', 'menu-backup-line', 'Last backup: ' + (lastBackup || 'Never')),
+  );
+  section.appendChild(
+    el('p', 'menu-backup-line', 'Drive folder: ' + GOOGLE_DRIVE_FOLDER_NAME),
+  );
+  if (drive.uploading) {
+    section.appendChild(el('p', 'menu-backup-line', 'Backing up…'));
+  }
+  if (drive.error) {
+    section.appendChild(el('p', 'menu-backup-error', drive.error));
+  }
+}
+
+function buildDriveBackupSection() {
+  var section = el('div', 'menu-backup');
+  section.setAttribute('aria-live', 'polite');
+  drive.sectionEl = section;
+  fillDriveBackupSection(section);
+  return section;
+}
+
+function refreshDriveSection() {
+  if (drive.sectionEl && drive.sectionEl.isConnected) {
+    fillDriveBackupSection(drive.sectionEl);
+  }
+}
+
+/* Restores the Drive session on a later visit while its access token is
+   still valid. There is no background token renewal: once it expires,
+   the Backup section asks the user to sign in again. No network call is
+   made at startup. */
+function initDriveBackup() {
+  drive.connected = readStored(GOOGLE_DRIVE_CONNECTED_KEY) === '1';
+  drive.email = readStored(GOOGLE_DRIVE_EMAIL_KEY);
+  drive.folderId = readStored(GOOGLE_DRIVE_FOLDER_KEY);
+  drive.lastBackupAt = readStored(GOOGLE_DRIVE_LAST_BACKUP_KEY);
+  if (!drive.connected) return;
+  var token = readStored(GOOGLE_DRIVE_TOKEN_KEY);
+  var expiry = Number(readStored(GOOGLE_DRIVE_TOKEN_EXPIRY_KEY));
+  if (token && Number.isFinite(expiry) && Date.now() < expiry - 60000) {
+    drive.token = token;
+    drive.tokenExpiresAt = expiry;
+  } else {
+    clearDriveToken();
+  }
+}
+
 /* ---------------- Transient pill notice ---------------- */
 
 var toastTimer = null;
@@ -477,12 +1083,14 @@ function showToastError(message) {
   toastTimer = setTimeout(hideToast, 5000);
 }
 
-/* Runs after any data change: save, re-render, and refresh the backup
-   time shown in the summary ⋮ menu, with the updating -> updated notice. */
+/* Runs after any data change: save, re-render, refresh the backup time
+   shown in the summary ⋮ menu, and schedule the optional Drive backup.
+   The updating -> updated notice refers to the local export. */
 function commit() {
   if (state.debts.length !== 1) ui.singleFolded = false;
   saveState();
   render();
+  scheduleDriveBackup();
   showToastUpdating();
   setTimeout(function () {
     backupUpdatedAt = new Date();
@@ -502,6 +1110,7 @@ function closeMenu() {
   if (!openMenuState) return;
   var s = openMenuState;
   openMenuState = null;
+  drive.sectionEl = null;
   if (s.menuEl && s.menuEl.parentNode) s.menuEl.parentNode.removeChild(s.menuEl);
   if (s.backdropEl && s.backdropEl.parentNode) {
     s.backdropEl.parentNode.removeChild(s.backdropEl);
@@ -525,6 +1134,9 @@ function openMenu(anchorEl, items, highlightEl, options) {
     });
     menu.appendChild(btn);
   });
+  if (options && options.extra) {
+    menu.appendChild(options.extra());
+  }
   if (options && options.footer) {
     var footerText =
       typeof options.footer === 'function' ? options.footer() : options.footer;
@@ -574,7 +1186,8 @@ function buildMenuAnchor(items, highlightEl, ariaLabel, options) {
 }
 
 /* The ⋮ menu in the top-right corner of the summary card: download the
-   backup first, restore one second. */
+   backup first, restore one second, then the optional Google Drive
+   backup settings. */
 function buildSummaryMenuAnchor() {
   return buildMenuAnchor(
     [
@@ -596,6 +1209,7 @@ function buildSummaryMenuAnchor() {
     {
       anchorClass: 'summary-menu-anchor',
       buttonClass: 'menu-btn-on-dark',
+      extra: buildDriveBackupSection,
       footer: function () {
         return backupUpdatedText();
       },
@@ -1573,3 +2187,4 @@ if (
    There is no seed data and no data file to fetch. */
 state = loadState();
 render();
+initDriveBackup();

@@ -571,15 +571,92 @@ button {
   color: var(--dim);
 }
 
+/* Optional Google Drive backup settings, inside the summary ⋮ menu. */
+.menu-backup {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dim);
+}
+
+.menu-backup-title {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+}
+
+.menu-backup-state {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.menu-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.menu .menu-backup-btn {
+  display: inline-block;
+  width: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.menu .menu-backup-btn:hover {
+  background: #1249a8;
+}
+
+.menu .menu-backup-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.menu .menu-backup-btn.is-secondary {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.menu .menu-backup-btn.is-secondary:hover {
+  background: var(--bg);
+}
+
+.menu-backup-line {
+  margin: 8px 0 0;
+}
+
+.menu-backup-error {
+  margin: 8px 0 0;
+  color: var(--warn);
+}
+
 .menu-anchor.summary-menu-anchor {
   position: absolute;
   top: 8px;
   right: 8px;
 }
 
-/* The summary menu is wide enough for its labels on one line. */
+/* The summary menu is wide enough for its labels and the Backup section. */
 .summary .menu {
-  min-width: 220px;
+  width: 260px;
+  max-width: calc(100vw - 48px);
 }
 
 .menu-btn.menu-btn-on-dark {

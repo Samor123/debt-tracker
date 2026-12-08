@@ -4,7 +4,7 @@
  * installed. Bump CACHE_NAME whenever the shell files change so old
  * caches are dropped on the next visit.
  */
-const CACHE_NAME = 'debt-tracker-v8';
+const CACHE_NAME = 'debt-tracker-v12';
 
 const ASSETS = [
   './',
@@ -39,6 +39,16 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
+  // Only the app shell is cached. Google Drive API calls must always go
+  // straight to the network; the one cross-origin exception is the
+  // Google Identity Services script, cached for offline use.
+  const requestUrl = new URL(event.request.url);
+  const isAppAsset = requestUrl.origin === self.location.origin;
+  const isGisScript =
+    requestUrl.origin === 'https://accounts.google.com' &&
+    requestUrl.pathname === '/gsi/client';
+  if (!isAppAsset && !isGisScript) return;
+
   event.respondWith(
     (async () => {
       // Serve the cached shell immediately when we have it, and refresh
@@ -47,10 +57,16 @@ self.addEventListener('fetch', (event) => {
       if (cached) {
         fetch(event.request)
           .then((response) => {
-            if (response && response.ok) {
+            // Opaque cross-origin responses (the Google Identity Services
+            // script) cannot be read, but they can still be cached and
+            // replayed offline.
+            if (response && (response.ok || response.type === 'opaque')) {
               caches
                 .open(CACHE_NAME)
-                .then((cache) => cache.put(event.request, response.clone()));
+                .then((cache) => cache.put(event.request, response.clone()))
+                .catch(() => {
+                  /* Cache unavailable: serve from the network. */
+                });
             }
           })
           .catch(() => {
@@ -61,9 +77,14 @@ self.addEventListener('fetch', (event) => {
 
       try {
         const response = await fetch(event.request);
-        if (response && response.ok) {
+        if (response && (response.ok || response.type === 'opaque')) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, copy))
+            .catch(() => {
+              /* Cache unavailable: the response is still returned. */
+            });
         }
         return response;
       } catch (err) {

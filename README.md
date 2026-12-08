@@ -2,7 +2,9 @@
 
 A small, self-contained Progressive Web App that tracks money **you owe**
 to other people, payment by payment. It runs entirely on your device:
-no account, no server, no network calls at runtime.
+no account and no server. The only network requests are Google's
+Identity Services library and, when you turn it on, the optional Google
+Drive backup described below.
 
 The app starts **empty**. There is no seed data and no sample data.
 You add your own debts in the app.
@@ -34,6 +36,15 @@ You add your own debts in the app.
   first asks you to confirm: the warning summarises the backup and is
   clear that it will replace what is currently in the app. The menu shows an "Updated at" time.
   The download is a real file download (Blob + `<a download>`).
+- Optional Google Drive backup: sign in from the same ⋮ menu. After
+  every change the app uploads a dated JSON copy
+  (`debt-tracker-backup-YYYY-MM-DD-HHMM.json`) to a folder named
+  "Debt Tracker" in your own Drive, keeps the ten newest backups, and
+  deletes older ones it created. It asks only for the `drive.file` scope,
+  so it can see only files it creates itself. The app works fully without
+  signing in, and uploading never blocks local use. Google's access token
+  lasts about an hour; after it expires, sign in again to resume
+  automatic Drive backups.
 - Works offline once installed (service worker caches the app shell).
 
 ## File layout
@@ -41,7 +52,8 @@ You add your own debts in the app.
 ```
 index.html      App shell (totals, debt list).
 styles.css      Navy theme.
-app.js          All logic: state, rendering, forms, menus, export/import.
+app.js          All logic: state, rendering, forms, menus, export/import,
+                optional Google Drive backup.
 manifest.json   PWA manifest (name, icons, theme colour, display).
 sw.js           Service worker: caches the app shell for offline use.
 icons/          App icons (icon-192.png, icon-512.png).
@@ -115,5 +127,9 @@ without trailing zeros.
 
 ## Privacy
 
-Everything is local. No data leaves the device except through a backup
-file **you** choose to download or share.
+Everything is local by default. No data leaves the device except through
+a backup file **you** choose to download or share. If you turn on the
+optional Google Drive backup, the app uploads a JSON copy of your debts
+to a folder named "Debt Tracker" in your own Google Drive, using only the
+`drive.file` scope. It keeps that access token on this device only and
+removes it when you sign out. No other data leaves the device.
