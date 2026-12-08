@@ -154,10 +154,12 @@ button {
 .debt-card {
   /* Set per card by applyCardColor; white when unset. */
   background-color: var(--card-color, var(--surface));
-  border: 1px solid var(--border);
+  border: 1px solid var(--card-edge, var(--border));
   border-radius: var(--radius);
   padding: 16px;
-  box-shadow: 0 2px 12px rgba(15, 27, 45, 0.06);
+  box-shadow:
+    0 0 8px var(--card-glow, transparent),
+    0 2px 12px rgba(15, 27, 45, 0.06);
 }
 
 .card-header {

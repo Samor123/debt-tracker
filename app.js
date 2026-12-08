@@ -36,14 +36,62 @@ var CURRENCIES = ['GBP', 'USD', 'EUR', 'SAR', 'AED', 'EGP', 'KWD', 'QAR', 'JOD',
    border use the matching deeper shade. A colour is suggested
    automatically for a new debt and can be changed in the debt form. */
 var CARD_COLORS = [
-  { value: '#d9f2e3', deep: '#1a7f4b', name: 'Light green' },
-  { value: '#e7defa', deep: '#6d28d9', name: 'Light purple' },
-  { value: '#dbeafe', deep: '#2563eb', name: 'Light blue' },
-  { value: '#fdeeda', deep: '#b45309', name: 'Light amber' },
-  { value: '#fde0ef', deep: '#be185d', name: 'Light pink' },
-  { value: '#d8f1ed', deep: '#0f766e', name: 'Light teal' },
-  { value: '#fde8d8', deep: '#c2410c', name: 'Light orange' },
-  { value: '#e3f0d8', deep: '#4d7c0f', name: 'Light lime' },
+  {
+    value: '#d9f2e3',
+    deep: '#1a7f4b',
+    edge: '#acdcbc',
+    glow: 'rgba(26, 127, 75, 0.24)',
+    name: 'Light green',
+  },
+  {
+    value: '#e7defa',
+    deep: '#6d28d9',
+    edge: '#c8b5ee',
+    glow: 'rgba(109, 40, 217, 0.22)',
+    name: 'Light purple',
+  },
+  {
+    value: '#dbeafe',
+    deep: '#2563eb',
+    edge: '#b2cff8',
+    glow: 'rgba(37, 99, 235, 0.22)',
+    name: 'Light blue',
+  },
+  {
+    value: '#fdeeda',
+    deep: '#b45309',
+    edge: '#f5d5a3',
+    glow: 'rgba(180, 83, 9, 0.22)',
+    name: 'Light amber',
+  },
+  {
+    value: '#fde0ef',
+    deep: '#be185d',
+    edge: '#f2b8d2',
+    glow: 'rgba(190, 24, 93, 0.22)',
+    name: 'Light pink',
+  },
+  {
+    value: '#d8f1ed',
+    deep: '#0f766e',
+    edge: '#abdcd5',
+    glow: 'rgba(15, 118, 110, 0.22)',
+    name: 'Light teal',
+  },
+  {
+    value: '#fde8d8',
+    deep: '#c2410c',
+    edge: '#f2b99a',
+    glow: 'rgba(194, 65, 12, 0.22)',
+    name: 'Light orange',
+  },
+  {
+    value: '#e3f0d8',
+    deep: '#4d7c0f',
+    edge: '#bfd9a7',
+    glow: 'rgba(77, 124, 15, 0.22)',
+    name: 'Light lime',
+  },
 ];
 
 function isValidCardColor(value) {
@@ -76,8 +124,10 @@ var state = { debts: [] };
 /* UI-only state. Never saved. */
 var ui = {
   /* Accordion: id of the open card when there is more than one debt.
-     Null means all cards start folded. A single debt is always open. */
+     Null means all cards start folded. A single debt starts open and can
+     be folded manually. */
   openId: null,
+  singleFolded: false,
   /* debtId -> true when that debt's payment list is shown. */
   paymentsOpen: {},
   /* null | { mode: 'add' } | { mode: 'edit', debtId } */
@@ -430,6 +480,7 @@ function showToastError(message) {
 /* Runs after any data change: save, re-render, and refresh the backup
    time shown in the summary ⋮ menu, with the updating -> updated notice. */
 function commit() {
+  if (state.debts.length !== 1) ui.singleFolded = false;
   saveState();
   render();
   showToastUpdating();
@@ -736,8 +787,9 @@ function renderFooter() {
 /* ---------------- Debt cards ---------------- */
 
 function buildDebtCard(debt) {
-  var collapsible = state.debts.length > 1;
-  var isOpen = !collapsible || ui.openId === debt.id;
+  var collapsible = state.debts.length > 0;
+  var isOpen =
+    state.debts.length === 1 ? !ui.singleFolded : ui.openId === debt.id;
   if (collapsible && !isOpen) return buildFoldedCard(debt);
   return buildOpenCard(debt, collapsible);
 }
@@ -752,6 +804,8 @@ function applyCardColor(card, debt) {
   });
   card.style.setProperty('--card-color', choice.value);
   card.style.setProperty('--card-deep', choice.deep);
+  card.style.setProperty('--card-edge', choice.edge);
+  card.style.setProperty('--card-glow', choice.glow);
 }
 
 function buildFoldedCard(debt) {
@@ -779,6 +833,7 @@ function buildFoldedCard(debt) {
 
   card.addEventListener('click', function () {
     ui.openId = debt.id;
+    ui.singleFolded = false;
     render();
   });
   return card;
@@ -798,7 +853,11 @@ function buildOpenCard(debt, collapsible) {
     title.setAttribute('aria-expanded', 'true');
     title.setAttribute('aria-label', 'Fold the debt to ' + debt.person);
     var fold = function () {
-      ui.openId = null;
+      if (state.debts.length === 1) {
+        ui.singleFolded = true;
+      } else {
+        ui.openId = null;
+      }
       render();
     };
     title.addEventListener('click', fold);
@@ -1397,6 +1456,7 @@ function normaliseImport(data) {
 function applyRestoredDebts(debts) {
   state = { debts: debts };
   ui.openId = null;
+  ui.singleFolded = false;
   ui.paymentsOpen = {};
   ui.debtForm = null;
   ui.paymentForm = null;
